@@ -55,6 +55,9 @@ local DEFAULTS = {
     tooltipTracked = true,       -- "Needed for" lines of tracked recipes
     tooltipUsedIn = true,        -- reagents: "Used in" lines (and the index behind them)
     tooltipUsedInNames = true,   -- reagents: Shift lists the recipes
+    -- Data harvest (Harvest.lua): record vendors, drops and trainers the baked data lacks.
+    harvest = true,
+    harvested = {},   -- { vendors, drops, trainers = { [npcID] = { [id] = day } }, npcs = { [npcID] = {...} } }
 }
 
 -- A saved setting, or its default before the saved variables load (or when the key is missing).
