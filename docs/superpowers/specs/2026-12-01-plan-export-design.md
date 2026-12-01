@@ -186,7 +186,8 @@ feature and `/fp export`) describe it. `CHANGELOG.md` waits for the release.
 
 ## Left to the builder
 
-- Exact sizes and anchors of the Export button (row 3, left of Reset choices) and the popup; check that
+- Exact sizes and anchors of the Export button and the popup. The plan puts Export at the tab row's right
+  edge and Reset choices to its left, since Reset is hidden while no choice is saved. Check that
   the tracked source's four tabs, Export and Reset fit at the 900×540 minimum.
 - Whether `ExportText` tests go in `test_model.py` or a new file.
 - Mock additions: an `EditBox` with `SetMultiLine`, `HighlightText`, `SetFocus` if missing.
