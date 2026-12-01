@@ -76,5 +76,51 @@ class PruneTest(HarvestCase):
         self.assertEqual(sorted(self.h().npcs.keys()), [3500, 4596, 12418])  # baked and orphan NPCs go
 
 
+class VendorTest(HarvestCase):
+    def merchant(self, npc, items, name="Test Vendor", event="MERCHANT_SHOW"):
+        self.a.run("mock.npc = { guid = '%s', name = '%s' }; mock.merchant = { %s }; fire('%s')"
+                   % (guid(npc), name, ", ".join(map(str, items)), event))
+
+    def test_records_a_vendor_the_data_lacks(self):
+        self.merchant(3500, [2589, 252764])  # 2589 (Linen Cloth) teaches nothing
+        self.assertEqual(self.section("vendors"), {3500: {252764: TODAY}})
+        self.assertEqual(self.npc_entry(3500),
+                         {"name": "Test Vendor", "map": 1444, "x": 74.7, "y": 31.1, "day": TODAY})
+
+    def test_skips_a_baked_vendor(self):
+        self.merchant(258306, [252764])
+        self.assertEqual(self.section("vendors"), {})
+        self.assertIsNone(self.npc_entry(258306))
+
+    def test_first_sighting_wins(self):
+        self.merchant(3500, [252764])
+        self.a.run("mock.today = '2026-12-01'; mock.npc.name = 'Renamed'")
+        self.merchant(3500, [252764], event="MERCHANT_UPDATE")
+        self.merchant(3500, [252764])
+        self.assertEqual(self.section("vendors"), {3500: {252764: TODAY}})
+        self.assertEqual(self.npc_entry(3500)["name"], "Test Vendor")
+
+    def test_no_position_without_a_map(self):
+        self.a.run("mock.map = nil")
+        self.merchant(3500, [252764])
+        self.assertEqual(self.npc_entry(3500), {"name": "Test Vendor", "day": TODAY})
+
+    def test_off(self):
+        self.a.ns.db.harvest = False
+        self.merchant(3500, [252764])
+        self.assertEqual(self.section("vendors"), {})
+        self.assertEqual(dict(self.h().npcs), {})
+
+    def test_errors_stay_inside(self):
+        self.a.run("mock.npc = { guid = '%s' }; GetMerchantNumItems = function() error('boom') end" % guid(3500))
+        self.a.run("fire('MERCHANT_SHOW')")  # must not raise
+        self.assertEqual(len(self.a.mock.errors), 1)
+        self.assertIn("boom", self.a.mock.errors[1])
+
+    def test_no_npc(self):
+        self.a.run("mock.npc = nil; mock.merchant = { 252764 }; fire('MERCHANT_SHOW')")
+        self.assertEqual(self.section("vendors"), {})
+
+
 if __name__ == "__main__":
     unittest.main()

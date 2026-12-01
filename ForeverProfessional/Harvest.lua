@@ -87,4 +87,93 @@ function Harvest.Prune()
     end
 end
 
+-- Recording --------------------------------------------------------------------------------
+
+-- Per event kind: handler calls, total and slowest ms, pairs recorded this session.
+Harvest.stats = {}
+for _, kind in ipairs({ "vendor", "loot", "trainer" }) do
+    Harvest.stats[kind] = { calls = 0, ms = 0, slowest = 0, recorded = 0 }
+end
+
+-- Where the player stands (next to the NPC or corpse): map, x, y in 0-100 with one decimal.
+local function Position()
+    local map = C_Map.GetBestMapForUnit and C_Map.GetBestMapForUnit("player")
+    if not map then return nil end
+    local pos = C_Map.GetPlayerMapPosition(map, "player")
+    if not pos then return map end
+    local x, y = pos:GetXY()
+    if not x or not y then return map end
+    return map, math.floor(x * 1000 + 0.5) / 10, math.floor(y * 1000 + 0.5) / 10
+end
+
+-- Name and position of an NPC the baked data doesn't know, on its first recorded pair.
+local function NoteNPC(h, npcID, name)
+    if (ns.Data.NPCs and ns.Data.NPCs[npcID]) or h.npcs[npcID] then return end
+    local map, x, y = Position()
+    h.npcs[npcID] = { name = name, map = map, x = x, y = y, day = Today() }
+end
+
+-- Store h[section][npcID][key] once. Returns true when it's new.
+local function Record(section, npcID, key, name, kind)
+    local h = Harvest.Saved()
+    local t = h[section][npcID]
+    if t and t[key] then return false end
+    if not t then
+        t = {}
+        h[section][npcID] = t
+    end
+    t[key] = Today()
+    NoteNPC(h, npcID, name)
+    Harvest.stats[kind].recorded = Harvest.stats[kind].recorded + 1
+    return true
+end
+
+-- Frame-free entry points (the event glue below feeds them). Each returns how many pairs were new.
+function Harvest.RecordVendor(npcID, name, itemIDs)
+    local n = 0
+    for _, item in ipairs(itemIDs) do
+        if ns.RecipeForItem(item) and not Covered(item, npcID, "vendors")
+            and Record("vendors", npcID, item, name, "vendor") then
+            n = n + 1
+        end
+    end
+    return n
+end
+
+-- The NPC ID in a creature GUID ("Creature-0-25949-1-5496808-5287-BDABBB283A" -> 5287), or nil.
+local function CreatureID(guid)
+    if type(guid) ~= "string" then return nil end
+    return tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
+end
+Harvest.CreatureID = CreatureID
+
+-- Event glue -------------------------------------------------------------------------------
+
+-- Run a handler when the harvest is on: timed into stats[kind], errors to the error handler so they
+-- never break the player's merchant, loot or trainer window.
+local function Handle(kind, fn)
+    if not ns.db or not ns.Setting("harvest") then return end
+    local t0 = debugprofilestop()
+    local ok, err = pcall(fn)
+    if not ok then geterrorhandler()(err) end
+    local ms = debugprofilestop() - t0
+    local s = Harvest.stats[kind]
+    s.calls, s.ms = s.calls + 1, s.ms + ms
+    if ms > s.slowest then s.slowest = ms end
+end
+
+local function OnMerchant()
+    local npc = CreatureID(UnitGUID("npc"))
+    if not npc then return end
+    local items = {}
+    for i = 1, GetMerchantNumItems() do
+        local id = GetMerchantItemID(i)
+        if id then items[#items + 1] = id end
+    end
+    Harvest.RecordVendor(npc, UnitName("npc"), items)
+end
+
+ns.On("MERCHANT_SHOW", function() Handle("vendor", OnMerchant) end)
+ns.On("MERCHANT_UPDATE", function() Handle("vendor", OnMerchant) end)
+
 ns.On("PLAYER_LOGIN", function() Harvest.Prune() end)
