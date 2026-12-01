@@ -37,8 +37,8 @@ cost stats and its `/fp debug` lines. It reuses `ns.RecipeForItem` (`Tooltip.lua
 - Fixtures are synthetic: no real account, realm or character names.
 - Silent for players: no `ns.Print` from the harvest, no UI beyond the options row. Every user-visible
   string goes through `Locale.lua`.
-- Handlers stay cheap: setting check first, recipe-item check before any other API call, last corpse GUID
-  skipped, each pair stored once.
+- Handlers stay cheap: setting check first, recipe-item check before any other API call, each pair stored
+  once.
 
 ## Tasks
 
@@ -136,7 +136,8 @@ Files: `Harvest.lua`, `tests/test_harvest.py`.
       records `drops[npc][item]` and an `npcs` entry without `name`.
 - [ ] RED: skipped: NPC already in the recipe's `drops`; NPC in its `vendors`; money and non-recipe slots
       (and `GetLootSourceInfo` is not called for them: the mock counts calls); `GameObject-` and `Item-`
-      GUIDs; a second `LOOT_OPENED` for the same corpse (no second scan); setting off.
+      GUIDs; a second `LOOT_OPENED` for the same corpse records nothing new (no corpse skip: it would need
+      `GetLootSourceInfo` on every slot); setting off.
 - [ ] GREEN: `Harvest.RecordDrop(npcID, itemID)` plus event glue.
 - [ ] Run addon tests. Commit `feat(harvest): record recipe drops missing from the data`.
 

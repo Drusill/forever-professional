@@ -140,6 +140,14 @@ function Harvest.RecordVendor(npcID, name, itemIDs)
     return n
 end
 
+function Harvest.RecordDrop(npcID, itemID)
+    if ns.RecipeForItem(itemID) and not Covered(itemID, npcID, "drops")
+        and Record("drops", npcID, itemID, nil, "loot") then
+        return 1
+    end
+    return 0
+end
+
 -- The NPC ID in a creature GUID ("Creature-0-25949-1-5496808-5287-BDABBB283A" -> 5287), or nil.
 local function CreatureID(guid)
     if type(guid) ~= "string" then return nil end
@@ -173,6 +181,24 @@ local function OnMerchant()
     Harvest.RecordVendor(npc, UnitName("npc"), items)
 end
 
+-- Only a recipe item's slot asks for its source. A second LOOT_OPENED for the same corpse (seen once in
+-- game) rescans a few slots and records nothing new.
+local ITEM_SLOT = Enum and Enum.LootSlotType and Enum.LootSlotType.Item or 1
+
+local function OnLoot()
+    for i = 1, GetNumLootItems() do
+        if GetLootSlotType(i) == ITEM_SLOT then
+            local link = GetLootSlotLink(i)
+            local item = link and tonumber(link:match("item:(%d+)"))
+            if item and ns.RecipeForItem(item) then
+                local npc = CreatureID((GetLootSourceInfo(i)))
+                if npc then Harvest.RecordDrop(npc, item) end
+            end
+        end
+    end
+end
+
+ns.On("LOOT_OPENED", function() Handle("loot", OnLoot) end)
 ns.On("MERCHANT_SHOW", function() Handle("vendor", OnMerchant) end)
 ns.On("MERCHANT_UPDATE", function() Handle("vendor", OnMerchant) end)
 

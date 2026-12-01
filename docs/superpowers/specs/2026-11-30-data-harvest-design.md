@@ -117,8 +117,9 @@ event glue reads the client API and calls them.
 - **Drop** (`LOOT_OPENED`): for each slot of type item, take the item ID from `GetLootSlotLink`; only for a
   recipe item call `GetLootSourceInfo`, keep `Creature-` GUIDs, and record the pair unless every recipe the
   item teaches already lists the NPC in `drops` or `vendors` (the pipeline's vendor-is-never-a-drop rule).
-  The last processed corpse GUID is remembered for the session, so a second `LOOT_OPENED` for it costs one
-  comparison.
+  A second `LOOT_OPENED` for the same corpse rescans its few slots and records nothing new. (Skipping a
+  known corpse would need its GUID, which only `GetLootSourceInfo` gives: the very call the recipe-item check
+  saves.)
 - **Trainer** (`TRAINER_SHOW`, and `TRAINER_UPDATE` for filter changes): walk `GetTrainerServiceInfo(i)`
   from 1 until it returns nil (cap 500, since `GetNumTrainerServices` returns 0), read
   `C_TooltipInfo.GetTrainerService(i).id`, keep spells in `ns.Data.Recipes`, record them.

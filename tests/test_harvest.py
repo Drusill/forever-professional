@@ -122,5 +122,46 @@ class VendorTest(HarvestCase):
         self.assertEqual(self.section("vendors"), {})
 
 
+class DropTest(HarvestCase):
+    def loot(self, slots):
+        """slots: [(itemID or "money", guid)]."""
+        parts = []
+        for item, source in slots:
+            if item == "money":
+                parts.append("{ money = true, source = '%s' }" % source)
+            else:
+                parts.append("{ item = %d, source = '%s' }" % (item, source))
+        self.a.run("mock.lootSourceCalls = 0; mock.loot = { %s }; fire('LOOT_OPENED', false)" % ", ".join(parts))
+
+    def test_records_a_drop_the_data_lacks(self):
+        self.loot([("money", guid(12418)), (2589, guid(12418)), (273096, guid(12418))])
+        self.assertEqual(self.section("drops"), {12418: {273096: TODAY}})
+        self.assertEqual(self.npc_entry(12418), {"map": 1444, "x": 74.7, "y": 31.1, "day": TODAY})  # no name
+        self.assertEqual(self.a.mock.lootSourceCalls, 1)  # only the recipe item's slot
+
+    def test_skips_baked_drops_and_vendors(self):
+        self.loot([(273096, guid(3886))])      # baked drop
+        self.loot([(252764, guid(258306))])    # 258306 sells it: never a drop
+        self.assertEqual(self.section("drops"), {})
+
+    def test_ignores_objects_and_items(self):
+        self.loot([(273096, guid(12418, "GameObject"))])
+        self.loot([(273096, "Item-0-0-0-0-0-0000ABCD")])
+        self.assertEqual(self.section("drops"), {})
+
+    def test_same_corpse_twice(self):
+        self.loot([(273096, guid(12418))])
+        self.a.run("mock.today = '2026-12-01'")
+        self.loot([(273096, guid(12418))])
+        self.assertEqual(self.section("drops"), {12418: {273096: TODAY}})
+        self.assertEqual(self.a.lua.eval("function(ns) return ns.Harvest.stats.loot.recorded end")(self.a.ns), 1)
+
+    def test_off(self):
+        self.a.ns.db.harvest = False
+        self.loot([(273096, guid(12418))])
+        self.assertEqual(self.section("drops"), {})
+        self.assertEqual(self.a.mock.lootSourceCalls, 0)
+
+
 if __name__ == "__main__":
     unittest.main()
