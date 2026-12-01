@@ -98,5 +98,85 @@ class ExportTextTest(ExportBase):
         self.assertIn(("Name 2770", 6), [(e.name, e.quantity) for e in s])
 
 
+class ExportPopupTest(ExportBase):
+    def setUp(self):
+        super().setUp()
+        self.UI = self.ns.UI
+        self.p3932 = self.plan((3932, 202, 1))
+
+    def export(self, plan=None, header=("H",), list_name="FP: X"):
+        self.UI.ExportPlan(plan or self.p3932, self.header(*header), list_name)
+        return self.UI.exportPopup
+
+    def resolve_items(self):
+        self.a.run("local p = mock.pendingItems; mock.pendingItems = {}; for _, f in ipairs(p) do f() end")
+
+    def run_timers(self):
+        self.a.run("local t = mock.timers; mock.timers = {}; for _, f in ipairs(t) do f() end")
+
+    def test_popup_shows_text_selected(self):
+        p = self.export()
+        self.assertTrue(p.shown)
+        self.assertEqual(p.edit.text, p.text)
+        self.assertTrue(p.text.startswith("H\n\nShopping\n"))
+        self.assertIn("Item 2770: buy 6 (have 0 / need 6)", p.text)
+        self.assertTrue(p.edit.focus)
+        self.assertIsNotNone(p.edit.highlighted)
+        self.assertIn("ForeverProfessionalExport", lua_list(self.a.g.UISpecialFrames))
+        self.assertEqual(p.listName, "FP: X")
+
+    def test_alt_crafter_plain(self):
+        p = self.export(self.plan((2657, 186, 1)))
+        self.assertTrue(p.text.endswith("(Mining, Mina)"), p.text)
+        self.assertNotIn("|", p.text)
+
+    def test_loading_until_names_arrive(self):
+        self.a.run("mock.asyncItems = { [2770] = true }")
+        p = self.export()
+        self.assertIsNone(p.text)
+        self.assertEqual(p.edit.text, self.L.EXPORT_LOADING)
+        self.resolve_items()
+        self.assertIn("Item 2770: buy 6", p.text)
+        self.assertEqual(p.edit.text, p.text)
+
+    def test_waits_for_item_requested_by_panel(self):
+        # The panel already asked for 2770 (UI.LoadItems marks it requested); it is still loading.
+        self.a.run("mock.asyncItems = { [2770] = true }; "
+                   "_ns.UI.LoadItems({ 2770 }, function() return true end, function() end)")
+        p = self.export()
+        self.assertIsNone(p.text)
+        self.resolve_items()
+        self.assertIn("Item 2770: buy 6", p.text)
+
+    def test_fallback_after_timeout(self):
+        self.a.run("mock.asyncItems = { [2770] = true }")
+        p = self.export()
+        self.assertIsNone(p.text)
+        self.run_timers()
+        self.assertIn("Item #2770: buy 6", p.text)
+        self.assertEqual(p.edit.text, p.text)
+
+    def test_newer_export_wins(self):
+        self.a.run("mock.asyncItems = { [2770] = true }")
+        self.export()
+        p = self.export(self.plan((2329, 171, 1)), header=("Second",))
+        self.assertTrue(p.text.startswith("Second\n"))
+        self.resolve_items()
+        self.run_timers()
+        self.assertTrue(p.text.startswith("Second\n"))
+        self.assertTrue(p.edit.text.startswith("Second\n"))
+
+    def test_edits_are_undone(self):
+        p = self.export()
+        p.edit.text = "typed"
+        p.edit.scripts.OnTextChanged(p.edit, True)
+        self.assertEqual(p.edit.text, p.text)
+
+    def test_escape_hides(self):
+        p = self.export()
+        p.edit.scripts.OnEscapePressed(p.edit)
+        self.assertFalse(p.shown)
+
+
 if __name__ == "__main__":
     unittest.main()

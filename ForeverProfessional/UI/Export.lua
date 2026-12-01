@@ -1,0 +1,154 @@
+-- ForeverProfessional. Licensed under the GNU GPL v3 or later.
+-- Plan export: a popup with a plan as plain text, selected for Ctrl+C (addons can't set the clipboard or
+-- write files). The text waits until every item name in the plan has loaded. The text itself is built by
+-- Model.ExportText.
+local _, ns = ...
+local L = ns.L
+local M = ns.Model
+local UI = ns.UI
+
+local W, H, PAD = 420, 320, 12
+local FALLBACK_SECONDS = 5   -- an item that never loads (an invalid ID) can't keep the popup loading
+
+-- Live names for Model.ExportText: plain, no colour codes.
+function UI.ExportNames()
+    return {
+        item = function(itemID)
+            local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
+            return name or ("Item #%d"):format(itemID)
+        end,
+        recipe = M.RecipeDisplayName,
+        crafter = function(known) return (ns.CrafterText(known, true)) end,
+        profession = function(line)
+            local prof = ns.Data.Professions[line]
+            return prof and prof.name or ""
+        end,
+    }
+end
+
+-- Popup ----------------------------------------------------------------------------------------------
+
+local popup
+
+local function Select(edit)
+    edit:SetFocus()
+    edit:HighlightText()
+end
+
+local function Create()
+    local p = UI.Panel(UIParent, 0.97)
+    p:SetSize(W, H)
+    p:SetPoint("CENTER")
+    p:SetFrameStrata("DIALOG")
+    p:SetToplevel(true)
+    p:SetClampedToScreen(true)
+    p:SetMovable(true)
+    p:EnableMouse(true)
+    p:RegisterForDrag("LeftButton")
+    p:SetScript("OnDragStart", function(self) self:StartMoving() end)
+    p:SetScript("OnDragStop", function(self) self:StopMovingOrSizing() end)
+    -- Named so Escape closes it (UISpecialFrames holds frame names).
+    _G.ForeverProfessionalExport = p
+    tinsert(UISpecialFrames, "ForeverProfessionalExport")
+
+    p.title = p:CreateFontString(nil, "OVERLAY", "GameFontNormal")
+    p.title:SetPoint("TOPLEFT", PAD, -PAD)
+    p.title:SetText(L.EXPORT_TITLE)
+    p.close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
+    p.close:SetPoint("TOPRIGHT", -2, -2)
+
+    p.hint = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.hint:SetPoint("BOTTOMLEFT", PAD, PAD + 4)
+    p.hint:SetText(L.EXPORT_HINT)
+
+    local scroll = CreateFrame("ScrollFrame", "ForeverProfessionalExportScroll", p, "UIPanelScrollFrameTemplate")
+    scroll:SetPoint("TOPLEFT", PAD, -(PAD + 24))
+    scroll:SetPoint("BOTTOMRIGHT", -(PAD + 20), PAD + 30)
+    UI.StyleScroll(scroll)
+    local edit = CreateFrame("EditBox", nil, scroll)
+    edit:SetMultiLine(true)
+    edit:SetAutoFocus(false)
+    edit:SetFontObject("GameFontHighlightSmall")
+    edit:SetWidth(W - 2 * PAD - 20)
+    scroll:SetScrollChild(edit)
+    -- The box shows the export as it is: typing puts it back, a click selects it all again.
+    edit:SetScript("OnTextChanged", function(self, userInput)
+        if userInput then
+            self:SetText(p.text or L.EXPORT_LOADING)
+            Select(self)
+        end
+    end)
+    edit:SetScript("OnMouseUp", function(self) Select(self) end)
+    edit:SetScript("OnEscapePressed", function() p:Hide() end)
+    p.scroll, p.edit = scroll, edit
+    p:Hide()
+    return p
+end
+
+local function Popup()
+    if not popup then
+        popup = Create()
+        UI.exportPopup = popup
+    end
+    return popup
+end
+
+-- Every item named in the export: the shopping list and the craft steps (enchants make no item).
+local function PlanItems(plan)
+    local ids, seen = {}, {}
+    local function Add(id)
+        if id and not seen[id] then
+            seen[id] = true
+            ids[#ids + 1] = id
+        end
+    end
+    for _, e in ipairs(plan.shopping) do Add(e.item) end
+    for _, st in ipairs(plan.steps) do Add(st.item) end
+    return ids
+end
+
+local function Missing(ids)
+    local out = {}
+    for _, id in ipairs(ids) do
+        if not (C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(id)) then out[#out + 1] = id end
+    end
+    return out
+end
+
+local function Fill(p, text)
+    p.text = text
+    p.edit:SetText(text)
+    Select(p.edit)
+end
+
+local generation = 0   -- a newer export makes the callbacks of older ones do nothing
+
+-- Show the popup for a plan: `header` is a list of plain lines, `listName` the Auctionator list's name.
+function UI.ExportPlan(plan, header, listName)
+    local p = Popup()
+    generation = generation + 1
+    local gen = generation
+    p.plan, p.listName, p.text = plan, listName, nil
+    p.edit:SetText(L.EXPORT_LOADING)
+    p:Show()
+
+    local ids = PlanItems(plan)
+    local collecting, filled = true, false
+    local function TryFill(force)
+        if gen ~= generation or collecting or filled then return end
+        if force or #Missing(ids) == 0 then
+            filled = true
+            Fill(p, M.ExportText(plan, header, UI.ExportNames()))
+        end
+    end
+    local missing = Missing(ids)
+    if #missing > 0 and Item and Item.CreateFromItemID then
+        -- Asked for directly: UI.LoadItems skips items it already asked for, still loading or not.
+        for _, id in ipairs(missing) do
+            Item:CreateFromItemID(id):ContinueOnItemLoad(function() TryFill(false) end)
+        end
+    end
+    collecting = false   -- cached items called back during the loop; check once now
+    TryFill(false)
+    if not filled then C_Timer.After(FALLBACK_SECONDS, function() TryFill(true) end) end
+end
