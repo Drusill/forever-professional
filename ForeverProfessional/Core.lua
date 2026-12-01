@@ -55,6 +55,9 @@ local DEFAULTS = {
     tooltipTracked = true,       -- "Needed for" lines of tracked recipes
     tooltipUsedIn = true,        -- reagents: "Used in" lines (and the index behind them)
     tooltipUsedInNames = true,   -- reagents: Shift lists the recipes
+    -- Data harvest (Harvest.lua): record vendors, drops and trainers the baked data lacks.
+    harvest = true,
+    harvested = {},   -- { vendors, drops, trainers = { [npcID] = { [id] = day } }, npcs = { [npcID] = {...} } }
 }
 
 -- A saved setting, or its default before the saved variables load (or when the key is missing).
@@ -173,6 +176,7 @@ SlashCmdList.FOREVERPROFESSIONAL = function(msg)
         return
     elseif cmd == "debug" then
         for _, line in ipairs(ns.UsedIn.DebugLines(rest:lower() == "gc")) do ns.Print(line) end
+        for _, line in ipairs(ns.Harvest.DebugLines()) do ns.Print(line) end
         return
     end
     if not ns.UI then return end

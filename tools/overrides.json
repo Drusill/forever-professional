@@ -1,5 +1,5 @@
 {
-  "_readme": "Hand-verified fixes, applied last. Key recipes by spell ID. Any recipe field can be replaced: vendors, drops ([[npc, chance%]] or [[npc]]), quests, sources, learn, merchantFavor, reputation ({faction, standing}), side. \"remove\": true drops a recipe that was never released. Keys starting with _ are ignored; use _note / _evidence for where the fix came from.",
+  "_readme": "Hand-verified fixes, applied last. Key recipes by spell ID. Any recipe field can be replaced: vendors, drops ([[npc, chance%]] or [[npc]]), quests, sources, learn, merchantFavor, reputation ({faction, standing}), side. Replacing a list freezes it; to add vendors or drops harvested in game, use \"addVendors\": [npc] and \"addDrops\": [[npc]] (or [[npc, chance%]]), which keep the baked ones and skip NPCs already listed (an NPC that sells the item is never a drop). \"remove\": true drops a recipe that was never released. The \"npcs\" section, keyed by NPC ID, sets name, sub, faction, map, x, y, instance or areas of an NPC (partial is fine), for NPCs ForeverDB lacks or places wrong. Keys starting with _ are ignored; use _note / _evidence for where the fix came from.",
   "recipes": {
     "_example_1255143": {
       "vendors": [258306],

@@ -1,4 +1,4 @@
-"""The options window: tooltip blocks and the minimap button, /fp options."""
+"""The options window: tooltip blocks, the minimap button and the data harvest, /fp options."""
 import sys
 import pathlib
 import unittest
@@ -6,7 +6,7 @@ import unittest
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
 from harness import Addon, lua_list, plain  # noqa: E402
 
-KEYS = ["minimap", "tooltipOwners", "tooltipTracked", "tooltipUsedIn", "tooltipUsedInNames"]
+KEYS = ["minimap", "tooltipOwners", "tooltipTracked", "tooltipUsedIn", "tooltipUsedInNames", "harvest"]
 
 
 def logged_in(setup=None):
@@ -65,6 +65,17 @@ class OptionsTest(unittest.TestCase):
             self.assertFalse(self.row(key).checked, key)
             self.click(key)
             self.assertIs(self.db[key], True, key)
+
+    def test_harvest_row_stops_recording(self):
+        self.open()
+        self.assertEqual(plain(self.row("harvest").groupHeader.text), "Data")
+        self.click("harvest")
+        self.a.run("mock.npc = { guid = 'Creature-0-1-1-1-3500-AB', name = 'V' }; mock.merchant = { 252764 }; "
+                   "fire('MERCHANT_SHOW')")
+        self.assertEqual(dict(self.a.ns.db.harvested.vendors), {})
+        self.click("harvest")
+        self.a.run("fire('MERCHANT_SHOW')")
+        self.assertIsNotNone(self.a.ns.db.harvested.vendors[3500])
 
     def test_minimap_row(self):
         self.open()

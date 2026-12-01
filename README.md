@@ -20,7 +20,7 @@ Blizzard's profession window only lists the recipes you have learned. ForeverPro
 - **Materials calculator.** Enter how many of a recipe you want and get the raw materials to buy or farm, the crafts in order with which of your characters can make each, and the reagent tree. Reagents you or an alt can craft are crafted; switch any of them to buy. What's in your bags and bank is subtracted.
 - **Tracked recipes.** Track several recipes, each with a quantity, and get one shopping list for all of them, shared by all your characters. Item tooltips say which tracked recipe needs the item and how many, and each craft counts its recipe down.
 - **"Used in" tooltips.** Hover a material (cloth, herbs, ore, a crafted part) to see which professions of your characters use it, how many recipes and how many of those you already know. Hold Shift to list the recipes.
-- **Options.** Turn each tooltip addition and the minimap button on or off.
+- **Options.** Turn each tooltip addition, the minimap button and the data harvest (below) on or off.
 - **All your characters.** Every character you log in with is remembered. Switch character to see its professions, skill and recipes.
 - **Recipe tooltips.** Hover a recipe item at a vendor, in the Auction House or in a chat link to see which of your characters know it, which can learn it now and which need more skill.
 - **Your language.** Item and recipe names are read live from the game, so they match your client. NPC, quest and object names are translated for German, Spanish, French, Korean, Portuguese, Russian and Chinese clients.
@@ -39,7 +39,7 @@ Blizzard's profession window only lists the recipes you have learned. ForeverPro
 - Click **Track** on a recipe (or in the calculator, to track the quantity shown there). **Tracked** in the window header opens your tracked recipes: change quantities or untrack them under **Recipes**, and see what to buy for all of them under **Shopping**. Crafting a tracked recipe counts it down; it leaves the list when you've made them all.
 - Click **Filters** next to All / Learned / Missing to pick filters. Options in the same group (Status, Source) add up; different groups narrow each other down. **Clear filters** turns them all off. Skill-ups and Learnable now need the shown character to have the profession.
 - `/fp chars` lists the characters it remembers; `/fp forget <number or name>` removes one you no longer play.
-- The "Used in" lines appear a few seconds after login, once the addon has read every recipe's reagents. `/fp debug` shows how far it got and what it cost; `/fp debug gc` collects the garbage first, to show the memory the addon keeps.
+- The "Used in" lines appear a few seconds after login, once the addon has read every recipe's reagents. `/fp debug` shows how far it got and what it cost, then what the data harvest recorded and what it cost; `/fp debug gc` collects the garbage first, to show the memory the addon keeps.
 - Drag the bottom-right corner to resize the window. Its size and position are remembered.
 
 ## About the data
@@ -51,6 +51,8 @@ Recipe sources come from these open projects:
 - [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT licence): skill levels and categories from the Forever game files
 
 Forever is new, so about 100 recipes don't have a known source yet, and most new drops have no known drop rate. The data improves with each update.
+
+**Help fill the gaps.** While you play, the addon quietly notes recipe sources its data doesn't have yet: a vendor selling a recipe, a creature that dropped one, the recipes a trainer lists. It shows nothing and sends nothing; the notes stay in your SavedVariables file. If you'd like to contribute them, send `World of Warcraft\_forever_\WTF\Account\<your account>\SavedVariables\ForeverProfessional.lua` through an issue or the CurseForge page (the file also holds your characters' names and professions). To stop it, untick **Data → Record recipe sources the addon lacks** in the options.
 
 ## Feedback
 

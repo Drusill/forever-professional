@@ -10,7 +10,7 @@ L.LOADED = "loaded. Type |cffffd200/fp|r to open."
 L.HELP = "|cffffd200/fp|r toggles the window, |cffffd200/fp <profession>|r opens a profession, "
     .. "|cffffd200/fp minimap|r shows or hides the minimap button, |cffffd200/fp options|r opens the options, "
     .. "|cffffd200/fp chars|r lists your characters, |cffffd200/fp forget <number or name>|r removes one, "
-    .. "|cffffd200/fp debug|r prints the cost of the \"Used in\" index "
+    .. "|cffffd200/fp debug|r prints the cost of the \"Used in\" index and of the data harvest "
     .. "(|cffffd200/fp debug gc|r collects the garbage first)."
 L.UNKNOWN_PROFESSION = "No profession called \"%s\"."
 
@@ -175,6 +175,8 @@ L.OPTIONS_OWNERS = "Recipe items: who knows or can learn it"
 L.OPTIONS_TRACKED = "Tracked recipes: \"Needed for\" lines"
 L.OPTIONS_USED_IN = "Reagents: \"Used in\" lines"
 L.OPTIONS_USED_IN_NAMES = "Hold Shift to list the recipes"
+L.OPTIONS_DATA = "Data"
+L.OPTIONS_HARVEST = "Record recipe sources the addon lacks"
 
 -- /fp debug (UsedIn.lua)
 L.DEBUG_OFF = "Used in index: off (turn it on in /fp options)."
@@ -192,3 +194,10 @@ L.DEBUG_MEMORY_NOW = "%s now: %d KB (%+d KB over the build start). /fp debug gc 
 L.DEBUG_MEMORY_GC = "%s after a full garbage collection: %d KB (%+d KB over the build start)."
 L.DEBUG_HOVER = "First hover: %.2f ms. Slowest hover: %.2f ms."
 L.DEBUG_NO_HOVER = "First hover: none yet. Hover a reagent, then /fp debug again."
+-- /fp debug (Harvest.lua)
+L.HARVEST_ON = "Harvest: on."
+L.HARVEST_OFF = "Harvest: off (turn it on in /fp options)."
+L.HARVEST_SAVED = "Saved pairs (NPCs): vendors %d (%d), drops %d (%d), trainers %d (%d); %d new NPCs placed."
+L.HARVEST_SESSION = "This session: vendors %d, drops %d, trainers %d."
+L.HARVEST_COST = "Cost: vendor %d calls, %.1f ms (slowest %.2f); loot %d calls, %.1f ms (slowest %.2f); "
+    .. "trainer %d calls, %.1f ms (slowest %.2f)."

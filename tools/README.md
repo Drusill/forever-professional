@@ -23,6 +23,22 @@ Each build writes:
 
 Use `--whatstraining "<AddOns>\WhatsTraining\Crafting\Recipes\Camelot"` to build from your installed copy of WhatsTraining instead of the pinned commit.
 
+## Harvest export
+
+The addon records, for every player who leaves its "Data" option on, the vendors, drops and trainers the baked data doesn't have (`ForeverProfessionalDB.harvested`). To turn a SavedVariables file into override proposals:
+
+```
+python tools/harvest_export.py "<WoW>\_forever_\WTF\Account\<ACCOUNT>\SavedVariables\ForeverProfessional.lua"
+```
+
+`/reload` or log out first: the game writes the file then. The script prints, and never writes anything:
+
+1. a JSON object `{"recipes": {...}, "npcs": {...}}`: `addVendors` / `addDrops` for the sightings neither the baked data nor `overrides.json` has, with `_evidence`. Review each entry and paste the ones you trust into `overrides.json`; an entry with `_note: "Merge into the existing entry"` belongs inside the spell's existing entry. Paste an `npcs` entry only if the rebuilt report still shows that NPC without a position (ForeverDB usually knows it);
+2. a trainer report for issue #17: each trainer seen, its position, how many catalog recipes it teaches, and those not baked as trainer recipes;
+3. a summary line.
+
+Rates aren't harvested: drops are proposed as `[npc]` (unknown rate).
+
 ## Sources
 
 | Source | What we take | Licence | Pin |
@@ -49,6 +65,8 @@ Open question on ForeverDB's provenance: it doesn't scrape Wowhead itself, but i
 - **`unknown`:** no source at all.
 - **Positions:** the uiMap with the most spawn points, first point, in 0–100 coordinates. Dungeon bosses with no map point get `instance` (the instance map ID) instead.
 - **Overrides:** `tools/overrides.json` is applied last and wins (see its `_readme`). Put hand-verified fixes there, with `_evidence`.
+  - A recipe field such as `vendors` or `drops` replaces the baked list, which then stops following upstream. To add to it instead, use `addVendors: [npc]` and `addDrops: [[npc]]` (or `[[npc, chance%]]`): NPCs already listed are skipped, an NPC that sells the item is never added as a drop, and the source type joins `src` and leaves `unverified`. This is what the harvest export proposes.
+  - The `npcs` section sets an NPC's `name`, `sub`, `faction`, `map`, `x`, `y`, `instance` or `areas` (partial is fine). An NPC that a recipe override adds gets its name and position from ForeverDB when ForeverDB knows it; use `npcs` only when it doesn't, or places it wrong.
 
 ## Data format
 
@@ -70,10 +88,11 @@ and its vendor in `NPCs.lua`:
 ```
 tools/
   build_data.py        CLI
+  harvest_export.py    in-game harvest → overrides.json proposals (prints only)
   sources.lock.json    pins
   overrides.json       hand fixes
   REPORT.md            generated
   fpdata/              fetch, parsers (Lua tables, CSV, ForeverDB), merge, Lua emitter, report
-  tests/               unit tests (python -m unittest discover tools/tests)
+  tests/               unit tests (python -m unittest discover tools/tests), fixtures/ (synthetic SavedVariables)
   .cache/              downloads (git-ignored)
 ```

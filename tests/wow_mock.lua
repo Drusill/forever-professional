@@ -30,14 +30,26 @@ end
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert, tremove = table.insert, table.remove
-date, time = os.date, os.time
+-- mock.today pins date("%Y-%m-%d"), which the harvest stamps on each sighting.
+function date(fmt, ...)
+    if fmt == "%Y-%m-%d" and mock.today then return mock.today end
+    return os.date(fmt, ...)
+end
+time = os.time
 function debugprofilestop() return os.clock() * 1000 end
 function GetBuildInfo() return "1.60.1", "70959", "Nov 17 2026", 16001 end
 function GetLocale() return mock.locale or "enUS" end
-function UnitName(u) return "Tester" end
+-- mock.npc = { guid, name }: the merchant or trainer whose window is open.
+function UnitName(u)
+    if u == "npc" then return mock.npc and mock.npc.name end
+    return "Tester"
+end
 function UnitFullName(u) return "Tester", "" end
 mock.guid = "Player-1-0000000A"
-function UnitGUID(u) if u == "player" then return mock.guid end end
+function UnitGUID(u)
+    if u == "player" then return mock.guid end
+    if u == "npc" then return mock.npc and mock.npc.guid end
+end
 function UnitLevel(u) return mock.level or 60 end
 function GetRealmName() return "Realm" end
 function UnitFactionGroup() return "Horde", "Horde" end
@@ -122,7 +134,17 @@ function Widget:HookScript(k, fn)
     local old = self.scripts[k]
     self.scripts[k] = function(...) if old then old(...) end fn(...) end
 end
-function Widget:RegisterEvent(e) self.events = self.events or {}; self.events[e] = true end
+-- Like the client: an unknown event throws (tests list them in mock.unknownEvents), and the combat
+-- log is protected on Forever (checked 2026-11-28).
+function Widget:RegisterEvent(e)
+    if e == "COMBAT_LOG_EVENT_UNFILTERED" then
+        error("[ADDON_ACTION_FORBIDDEN] tried to call the protected function 'Frame:RegisterEvent()'.")
+    end
+    if mock.unknownEvents and mock.unknownEvents[e] then
+        error("Frame:RegisterEvent(): Attempt to register unknown event \"" .. e .. "\"")
+    end
+    self.events = self.events or {}; self.events[e] = true
+end
 function Widget:UnregisterEvent(e) if self.events then self.events[e] = nil end end
 function Widget:SetText(t)
     self.text = t
@@ -452,6 +474,13 @@ Item = {
 
 -- Maps / reputation --------------------------------------------------------------------------
 C_Map = {
+    -- mock.map = { id, x, y } (x, y 0-1): where the player stands; nil like an instance.
+    GetBestMapForUnit = function(unit) return mock.map and mock.map.id end,
+    GetPlayerMapPosition = function(map, unit)
+        local m = mock.map
+        if not m or m.id ~= map then return nil end
+        return { GetXY = function() return m.x, m.y end }
+    end,
     GetMapInfo = function(id) return { mapID = id, name = "Map " .. id } end,
     GetAreaInfo = function(id) return "Area " .. id end,
     CanSetUserWaypointOnMap = function(id) return id ~= 0 end,
@@ -473,3 +502,42 @@ C_Texture = {
     end,
 }
 function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+
+-- Merchant, loot and trainer windows (the harvest reads them) ----------------------------
+-- mock.merchant = { itemID... }: the open merchant's items.
+function GetMerchantNumItems() return #(mock.merchant or {}) end
+function GetMerchantItemID(i) return (mock.merchant or {})[i] end
+
+-- mock.loot = { { item = itemID, source = guid } or { money = true, source = guid }... }.
+-- Slot types: 1 item, 2 money (Enum.LootSlotType). mock.lootSourceCalls counts GetLootSourceInfo.
+function GetNumLootItems() return #(mock.loot or {}) end
+function GetLootSlotType(i)
+    local s = (mock.loot or {})[i]
+    if not s then return 0 end
+    return s.money and 2 or 1
+end
+function GetLootSlotLink(i)
+    local s = (mock.loot or {})[i]
+    if not s or s.money then return nil end
+    return "|cffffffff|Hitem:" .. s.item .. "::::::::60:::::|h[Item " .. s.item .. "]|h|r"
+end
+function GetLootSourceInfo(i)
+    mock.lootSourceCalls = (mock.lootSourceCalls or 0) + 1
+    local s = (mock.loot or {})[i]
+    if s then return s.source, 1 end
+end
+
+-- mock.trainer = { spellID... }: the services the trainer window lists. Like Forever (checked
+-- 2026-11-30), GetNumTrainerServices returns 0 and GetTrainerServiceInfo returns nil past the end.
+function GetNumTrainerServices() return 0 end
+function GetTrainerServiceInfo(i)
+    local id = (mock.trainer or {})[i]
+    if id then return "Service " .. id, "available", 136000, 0, "Category" end
+end
+C_TooltipInfo = {
+    GetTrainerService = function(i)
+        mock.trainerTooltipCalls = (mock.trainerTooltipCalls or 0) + 1
+        local id = (mock.trainer or {})[i]
+        if id then return { type = 1, id = id, lines = {} } end
+    end,
+}

@@ -20,6 +20,8 @@ local function Rows()
             after = function(v) if v then ns.UsedIn.Start() else ns.UsedIn.Stop() end end },
         { key = "tooltipUsedInNames", label = L.OPTIONS_USED_IN_NAMES, indent = INDENT,
             enabledBy = "tooltipUsedIn" },
+        -- Data harvest (Harvest.lua): off stops recording; saved sightings stay.
+        { group = L.OPTIONS_DATA, key = "harvest", label = L.OPTIONS_HARVEST },
     }
 end
 
@@ -69,18 +71,20 @@ local function Create()
     f.rows, f.order = {}, {}
     local y = PAD + 24
     for _, def in ipairs(Rows()) do
+        local header
         if def.group then
             if #f.order > 0 then y = y + GAP end
             local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
             h:SetPoint("TOPLEFT", PAD, -y)
             h:SetText(def.group)
+            header = h
             y = y + HEADER_H
         end
         local r = UI.CreateCheckRow(f, function(self)
             Set(self.def, not self.checked)
             UI.RefreshOptions()
         end)
-        r.def, r.key, r.indent = def, def.key, def.indent or 0
+        r.def, r.key, r.indent, r.groupHeader = def, def.key, def.indent or 0, header
         r:SetText(def.label)
         r:SetPoint("TOPLEFT", PAD + r.indent, -y)
         r:SetPoint("RIGHT", -PAD, 0)
