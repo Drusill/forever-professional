@@ -247,6 +247,8 @@ function Widget:GetValue() return self.value or 0 end
 function Widget:ClearFocus() self.focus = false end
 function Widget:SetFocus() self.focus = true end
 function Widget:HighlightText(a, b) self.highlighted = { a or 0, b or -1 } end
+function Widget:SetMaxLetters(n) self.maxLetters = n end
+function Widget:SetMaxBytes(n) self.maxBytes = n end
 function Widget:HasFocus() return self.focus end
 function Widget:GetFrameLevel() return self.level or 1 end
 function Widget:SetFrameLevel(l) self.level = l end

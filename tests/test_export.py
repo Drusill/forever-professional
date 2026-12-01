@@ -177,6 +177,24 @@ class ExportPopupTest(ExportBase):
         p.edit.scripts.OnEscapePressed(p.edit)
         self.assertFalse(p.shown)
 
+    def test_box_has_no_length_limit(self):
+        # A tracked export runs well past 255 characters; a limit would cut the copy short.
+        p = self.export()
+        self.assertEqual(p.edit.maxLetters, 0)
+        self.assertEqual(p.edit.maxBytes, 0)
+
+    def test_closed_while_loading_takes_no_focus(self):
+        self.a.run("mock.asyncItems = { [2770] = true }")
+        p = self.export()
+        p.edit.focus = False
+        p.Hide(p)
+        self.resolve_items()
+        self.assertIsNotNone(p.text)
+        self.assertFalse(p.edit.focus)
+
+    def test_help_spacing(self):
+        self.assertIn("characters, /fp forget", plain(self.L.HELP))
+
 
 class ExportPanelTest(PanelBase):
     def export(self):

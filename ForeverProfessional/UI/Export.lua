@@ -72,6 +72,8 @@ local function Create()
     UI.StyleScroll(scroll)
     local edit = CreateFrame("EditBox", nil, scroll)
     edit:SetMultiLine(true)
+    edit:SetMaxLetters(0)   -- no limit: an export runs well past 255 characters
+    if edit.SetMaxBytes then edit:SetMaxBytes(0) end
     edit:SetAutoFocus(false)
     edit:SetFontObject("GameFontHighlightSmall")
     edit:SetWidth(W - 2 * PAD - 20)
@@ -161,7 +163,7 @@ end
 local function Fill(p, text)
     p.text = text
     p.edit:SetText(text)
-    Select(p.edit)
+    if p:IsShown() then Select(p.edit) end   -- closed while loading: a hidden box takes no keys
     UpdateAuctionator(p)
 end
 
