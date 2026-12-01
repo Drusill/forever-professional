@@ -1143,6 +1143,45 @@ function M.PlanTree(plan)
     return trees
 end
 
+-- Plan export ----------------------------------------------------------------------------------------
+-- names = { item = fn(itemID), recipe = fn(spellID), crafter = fn(known), profession = fn(line) }, each
+-- returning plain text: the export is pasted outside the game, so it carries no escape codes.
+
+-- The plan as text: the header lines, the shopping list with have / need, then the craft steps.
+function M.ExportText(plan, header, names)
+    local out = {}
+    local function Add(line) out[#out + 1] = line end
+    for _, line in ipairs(header) do Add(line) end
+    Add("")
+    Add(L.CALC_SHOPPING)
+    local toBuy = 0
+    for _, e in ipairs(plan.shopping) do if e.buy > 0 then toBuy = toBuy + 1 end end
+    if toBuy == 0 then Add(L.CALC_HAVE_ALL) end   -- like the panel, above the have / need lines
+    for _, e in ipairs(plan.shopping) do
+        local name = names.item(e.item)
+        if e.buy > 0 then Add(L.EXPORT_BUY:format(name, e.buy, e.have, e.need))
+        else Add(L.EXPORT_HAVE:format(name, e.have, e.need)) end
+    end
+    Add("")
+    Add(L.CALC_STEPS)
+    for i, st in ipairs(plan.steps) do
+        local label = st.item and names.item(st.item) or names.recipe(st.spellID)
+        local crafter, profession = names.crafter(st.known), names.profession(st.line) or ""
+        local who = profession ~= "" and L.EXPORT_WHO:format(profession, crafter) or crafter
+        Add(L.EXPORT_STEP:format(i, label, st.crafts, who))
+    end
+    return table.concat(out, "\n")
+end
+
+-- What's left to buy, for a shopping list: { {name, quantity}... } in shopping order.
+function M.ExportSearches(plan, names)
+    local out = {}
+    for _, e in ipairs(plan.shopping) do
+        if e.buy > 0 then out[#out + 1] = { name = names.item(e.item), quantity = e.buy } end
+    end
+    return out
+end
+
 -- Each root's own share of every item, before inventory: [itemID] = { {root = i, need}... } in root order.
 -- Uses the plan's choices (what's crafted, by which recipe) and rounds crafted items per root, so a
 -- multi-output item's shares can add up to a little more than the plan's combined need.
