@@ -148,6 +148,14 @@ function Harvest.RecordDrop(npcID, itemID)
     return 0
 end
 
+function Harvest.RecordTrainer(npcID, name, spellIDs)
+    local n = 0
+    for _, spell in ipairs(spellIDs) do
+        if InCatalog(spell) and Record("trainers", npcID, spell, name, "trainer") then n = n + 1 end
+    end
+    return n
+end
+
 -- The NPC ID in a creature GUID ("Creature-0-25949-1-5496808-5287-BDABBB283A" -> 5287), or nil.
 local function CreatureID(guid)
     if type(guid) ~= "string" then return nil end
@@ -198,6 +206,25 @@ local function OnLoot()
     end
 end
 
+-- Forever's GetNumTrainerServices returns 0 while services are listed (checked 2026-11-30), so walk
+-- GetTrainerServiceInfo until it returns nil. The window's own filter decides what's listed; never change
+-- it. C_TooltipInfo gives each service's spell ID without touching the shared GameTooltip.
+Harvest.MAX_SERVICES = 500
+
+local function OnTrainer()
+    local npc = CreatureID(UnitGUID("npc"))
+    if not npc or not C_TooltipInfo or not C_TooltipInfo.GetTrainerService then return end
+    local spells = {}
+    for i = 1, Harvest.MAX_SERVICES do
+        if not GetTrainerServiceInfo(i) then break end
+        local data = C_TooltipInfo.GetTrainerService(i)
+        if data and data.id then spells[#spells + 1] = data.id end
+    end
+    Harvest.RecordTrainer(npc, UnitName("npc"), spells)
+end
+
+ns.On("TRAINER_SHOW", function() Handle("trainer", OnTrainer) end)
+ns.On("TRAINER_UPDATE", function() Handle("trainer", OnTrainer) end)
 ns.On("LOOT_OPENED", function() Handle("loot", OnLoot) end)
 ns.On("MERCHANT_SHOW", function() Handle("vendor", OnMerchant) end)
 ns.On("MERCHANT_UPDATE", function() Handle("vendor", OnMerchant) end)

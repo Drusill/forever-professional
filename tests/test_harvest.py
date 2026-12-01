@@ -163,5 +163,42 @@ class DropTest(HarvestCase):
         self.assertEqual(self.a.mock.lootSourceCalls, 0)
 
 
+class TrainerTest(HarvestCase):
+    def trainer(self, spells, event="TRAINER_SHOW"):
+        self.a.run("mock.trainerTooltipCalls = 0; mock.npc = { guid = '%s', name = 'Test Trainer' }; "
+                   "mock.trainer = { %s }; fire('%s')" % (guid(4596), ", ".join(map(str, spells)), event))
+
+    def test_records_catalog_spells(self):
+        self.trainer([1252306, 1263031, 99999999])  # the last isn't a recipe
+        self.assertEqual(self.section("trainers"), {4596: {1252306: TODAY, 1263031: TODAY}})
+        self.assertEqual(self.npc_entry(4596),
+                         {"name": "Test Trainer", "map": 1444, "x": 74.7, "y": 31.1, "day": TODAY})
+
+    def test_walk_is_capped(self):
+        self.trainer([1252306] * 600)
+        self.assertEqual(self.a.mock.trainerTooltipCalls, 500)
+
+    def test_update_adds_new_spells_only(self):
+        self.trainer([1252306])
+        self.a.run("mock.today = '2026-12-01'")
+        self.trainer([1252306, 1263031], event="TRAINER_UPDATE")
+        self.assertEqual(self.section("trainers"), {4596: {1252306: TODAY, 1263031: "2026-12-01"}})
+
+    def test_off(self):
+        self.a.ns.db.harvest = False
+        self.trainer([1252306])
+        self.assertEqual(self.section("trainers"), {})
+        self.assertEqual(self.a.mock.trainerTooltipCalls, 0)
+
+
+class UnknownEventTest(HarvestCase):
+    setup = "mock.unknownEvents = { TRAINER_UPDATE = true, MERCHANT_UPDATE = true }"
+
+    def test_still_records(self):
+        self.a.run("mock.npc = { guid = '%s', name = 'T' }; mock.trainer = { 1252306 }; fire('TRAINER_SHOW')"
+                   % guid(4596))
+        self.assertEqual(self.section("trainers"), {4596: {1252306: TODAY}})
+
+
 if __name__ == "__main__":
     unittest.main()
