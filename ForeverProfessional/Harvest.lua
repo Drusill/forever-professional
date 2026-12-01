@@ -229,4 +229,31 @@ ns.On("LOOT_OPENED", function() Handle("loot", OnLoot) end)
 ns.On("MERCHANT_SHOW", function() Handle("vendor", OnMerchant) end)
 ns.On("MERCHANT_UPDATE", function() Handle("vendor", OnMerchant) end)
 
+-- /fp debug --------------------------------------------------------------------------------
+
+local function Count(section)
+    local pairsN, npcs = 0, 0
+    for _, keys in pairs(section) do
+        npcs = npcs + 1
+        for _ in pairs(keys) do pairsN = pairsN + 1 end
+    end
+    return pairsN, npcs
+end
+
+function Harvest.DebugLines()
+    local L, s, out = ns.L, Harvest.stats, {}
+    local h = Harvest.Saved() or { vendors = {}, drops = {}, trainers = {}, npcs = {} }
+    local vp, vn = Count(h.vendors)
+    local dp, dn = Count(h.drops)
+    local tp, tn = Count(h.trainers)
+    local placed = 0
+    for _ in pairs(h.npcs) do placed = placed + 1 end
+    out[1] = (ns.Setting("harvest") and L.HARVEST_ON or L.HARVEST_OFF) .. " "
+        .. L.HARVEST_SAVED:format(vp, vn, dp, dn, tp, tn, placed)
+    out[2] = L.HARVEST_SESSION:format(s.vendor.recorded, s.loot.recorded, s.trainer.recorded)
+    out[3] = L.HARVEST_COST:format(s.vendor.calls, s.vendor.ms, s.vendor.slowest, s.loot.calls, s.loot.ms,
+        s.loot.slowest, s.trainer.calls, s.trainer.ms, s.trainer.slowest)
+    return out
+end
+
 ns.On("PLAYER_LOGIN", function() Harvest.Prune() end)

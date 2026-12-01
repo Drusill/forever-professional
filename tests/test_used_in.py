@@ -429,7 +429,9 @@ class DebugTest(unittest.TestCase):
     def debug(self, a, msg="debug"):
         before = len(a.printed())
         a.slash(msg)
-        return [plain(p).removeprefix("ForeverProfessional ") for p in a.printed()[before:]]
+        out = [plain(p).removeprefix("ForeverProfessional ") for p in a.printed()[before:]]
+        harvest = [i for i, line in enumerate(out) if line.startswith("Harvest:")]
+        return out[:harvest[0]] if harvest else out   # the harvest lines (tests/test_harvest.py) follow
 
     def test_off(self):
         a = logged_in(CHARS + "; ForeverProfessionalDB.tooltipUsedIn = false")

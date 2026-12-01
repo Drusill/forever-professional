@@ -8,7 +8,7 @@ import pathlib
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from harness import Addon  # noqa: E402
+from harness import Addon, plain  # noqa: E402
 
 TODAY = "2026-11-30"
 
@@ -189,6 +189,38 @@ class TrainerTest(HarvestCase):
         self.trainer([1252306])
         self.assertEqual(self.section("trainers"), {})
         self.assertEqual(self.a.mock.trainerTooltipCalls, 0)
+
+
+class DebugTest(HarvestCase):
+    setup = "_t = 0; debugprofilestop = function() _t = _t + 1; return _t end"  # every handler takes 1 ms
+
+    def debug(self):
+        before = len(self.a.printed())
+        self.a.slash("debug")
+        out = [plain(p).removeprefix("ForeverProfessional ") for p in self.a.printed()[before:]]
+        start = next(i for i, line in enumerate(out) if line.startswith("Harvest:"))
+        return out[start:]
+
+    def test_counts_and_cost(self):
+        self.a.run("mock.npc = { guid = '%s', name = 'V' }; mock.merchant = { 252764 }; fire('MERCHANT_SHOW')"
+                   % guid(3500))
+        self.a.run("mock.loot = { { item = 273096, source = '%s' } }; fire('LOOT_OPENED')" % guid(12418))
+        self.a.run("mock.npc = { guid = '%s', name = 'T' }; mock.trainer = { 1252306, 1263031 }; "
+                   "fire('TRAINER_SHOW'); fire('TRAINER_UPDATE')" % guid(4596))
+        self.assertEqual(self.debug(), [
+            "Harvest: on. Saved pairs (NPCs): vendors 1 (1), drops 1 (1), trainers 2 (1); 3 new NPCs placed.",
+            "This session: vendors 1, drops 1, trainers 2.",
+            "Cost: vendor 1 calls, 1.0 ms (slowest 1.00); loot 1 calls, 1.0 ms (slowest 1.00); "
+            "trainer 2 calls, 2.0 ms (slowest 1.00).",
+        ])
+
+    def test_off_and_used_in_off(self):
+        self.a.ns.db.harvest = False
+        self.a.ns.db.tooltipUsedIn = False
+        out = self.debug()
+        self.assertEqual(out[0], "Harvest: off (turn it on in /fp options). "
+                                 "Saved pairs (NPCs): vendors 0 (0), drops 0 (0), trainers 0 (0); 0 new NPCs placed.")
+        self.assertEqual(len(out), 3)
 
 
 class UnknownEventTest(HarvestCase):
