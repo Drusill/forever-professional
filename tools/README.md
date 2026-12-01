@@ -23,6 +23,22 @@ Each build writes:
 
 Use `--whatstraining "<AddOns>\WhatsTraining\Crafting\Recipes\Camelot"` to build from your installed copy of WhatsTraining instead of the pinned commit.
 
+## Harvest export
+
+The addon records, for every player who leaves its "Data" option on, the vendors, drops and trainers the baked data doesn't have (`ForeverProfessionalDB.harvested`). To turn a SavedVariables file into override proposals:
+
+```
+python tools/harvest_export.py "<WoW>\_forever_\WTF\Account\<ACCOUNT>\SavedVariables\ForeverProfessional.lua"
+```
+
+`/reload` or log out first: the game writes the file then. The script prints, and never writes anything:
+
+1. a JSON object `{"recipes": {...}, "npcs": {...}}`: `addVendors` / `addDrops` for the sightings neither the baked data nor `overrides.json` has, with `_evidence`. Review each entry and paste the ones you trust into `overrides.json`; an entry with `_note: "Merge into the existing entry"` belongs inside the spell's existing entry. Paste an `npcs` entry only if the rebuilt report still shows that NPC without a position (ForeverDB usually knows it);
+2. a trainer report for issue #17: each trainer seen, its position, how many catalog recipes it teaches, and those not baked as trainer recipes;
+3. a summary line.
+
+Rates aren't harvested: drops are proposed as `[npc]` (unknown rate).
+
 ## Sources
 
 | Source | What we take | Licence | Pin |
@@ -72,10 +88,11 @@ and its vendor in `NPCs.lua`:
 ```
 tools/
   build_data.py        CLI
+  harvest_export.py    in-game harvest → overrides.json proposals (prints only)
   sources.lock.json    pins
   overrides.json       hand fixes
   REPORT.md            generated
   fpdata/              fetch, parsers (Lua tables, CSV, ForeverDB), merge, Lua emitter, report
-  tests/               unit tests (python -m unittest discover tools/tests)
+  tests/               unit tests (python -m unittest discover tools/tests), fixtures/ (synthetic SavedVariables)
   .cache/              downloads (git-ignored)
 ```

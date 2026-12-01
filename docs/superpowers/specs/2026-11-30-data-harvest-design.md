@@ -169,7 +169,8 @@ Standard library only. It parses the SavedVariables file and the baked `Data/Rec
      data and the existing overrides don't already have, plus `"_evidence": "Harvested in game: vendor 3500
      sells item 12345 (2026-11-30); NPC 12418 dropped item 6789 (2026-11-30)"`. When `overrides.json` already
      has an entry for that spell, `"_note": "Merge into the existing entry"`.
-   - per NPC missing from `NPCs.lua` and from the overrides' `npcs`: `name` (when known), `map`, `x`, `y`,
+   - per NPC that a proposed vendor or drop references, missing from `NPCs.lua` and from the overrides'
+     `npcs` (trainers go in the report only, so unused trainer NPCs aren't baked): `name` (when known), `map`, `x`, `y`,
      `_evidence`, and `"_note": "Rebuild first; add only if the report still shows this NPC without a
      position"` (ForeverDB may already know it, and an override would replace its position).
 2. A plain-text trainer report (for #17, not overrides): each trainer with name, map, position and how many
