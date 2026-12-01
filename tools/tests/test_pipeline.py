@@ -151,6 +151,44 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(r["vendors"], [123])
         self.assertEqual(r["unverified"], [])
 
+    def test_add_vendors_override(self):
+        r = self.r[1255143]
+        r["sources"] = ["trainer", "drop"]
+        r["unverified"] = ["vendor"]
+        applied = merge.apply_overrides(self.cat["recipes"], {"recipes": {
+            "1255143": {"addVendors": [123, 258306], "_evidence": "harvest"}}})
+        self.assertEqual(r["vendors"], [258306, 123])  # baked vendor kept, no duplicate
+        self.assertEqual(r["sources"], ["trainer", "drop", "vendor"])
+        self.assertEqual(r["unverified"], [])
+        self.assertEqual(applied, [(1255143, "addVendors")])
+
+    def test_add_drops_override(self):
+        r = self.r[1255143]  # vendors [258306], drops [(111, 2.5)]
+        r["unverified"] = ["drop"]
+        r["unknown"] = True
+        merge.apply_overrides(self.cat["recipes"], {"recipes": {
+            "1255143": {"addDrops": [[456], [111], [258306], [789, 1.5]]}}})
+        self.assertEqual(r["drops"], [(111, 2.5), (456, None), (789, 1.5)])  # 111 listed, 258306 sells it
+        self.assertEqual(r["dropTotal"], 3)
+        self.assertEqual(r["sources"], ["trainer", "vendor", "drop"])  # drop already there: not repeated
+        self.assertEqual(r["unverified"], [])
+        self.assertFalse(r["unknown"])
+
+    def test_add_drops_sets_drop_source(self):
+        r = self.r[1297126]  # sources ["vendor"], no drops
+        merge.apply_overrides(self.cat["recipes"], {"recipes": {"1297126": {"addDrops": [[456]]}}})
+        self.assertEqual(r["sources"], ["vendor", "drop"])
+        self.assertEqual(r["dropTotal"], 1)
+
+    def test_added_npcs_become_entities(self):
+        recipes, ranks = whatstraining.load(self.wt_dir)
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {},
+                          {"recipes": {"1297126": {"addVendors": [3886], "addDrops": [[111]]}}})
+        r = next(x for x in cat["recipes"] if x["spell"] == 1297126)
+        self.assertEqual(r["vendors"], [3886])
+        self.assertEqual(cat["npcs"][3886]["name"], "Razorclaw the Butcher")
+        self.assertIn(111, cat["npcs"])
+
     def test_override_removes_recipe(self):
         recipes, ranks = whatstraining.load(self.wt_dir)
         cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {},

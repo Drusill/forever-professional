@@ -49,6 +49,8 @@ Open question on ForeverDB's provenance: it doesn't scrape Wowhead itself, but i
 - **`unknown`:** no source at all.
 - **Positions:** the uiMap with the most spawn points, first point, in 0–100 coordinates. Dungeon bosses with no map point get `instance` (the instance map ID) instead.
 - **Overrides:** `tools/overrides.json` is applied last and wins (see its `_readme`). Put hand-verified fixes there, with `_evidence`.
+  - A recipe field such as `vendors` or `drops` replaces the baked list, which then stops following upstream. To add to it instead, use `addVendors: [npc]` and `addDrops: [[npc]]` (or `[[npc, chance%]]`): NPCs already listed are skipped, an NPC that sells the item is never added as a drop, and the source type joins `src` and leaves `unverified`. This is what the harvest export proposes.
+  - The `npcs` section sets an NPC's `name`, `sub`, `faction`, `map`, `x`, `y`, `instance` or `areas` (partial is fine). An NPC that a recipe override adds gets its name and position from ForeverDB when ForeverDB knows it; use `npcs` only when it doesn't, or places it wrong.
 
 ## Data format
 

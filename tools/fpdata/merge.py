@@ -133,6 +133,41 @@ def merge_recipe(wt, fdb, sla):
     return rec
 
 
+def _add_source(r, kind):
+    if kind not in r["sources"]:
+        r["sources"] = r["sources"] + [kind]
+    r["unverified"] = [u for u in r.get("unverified", []) if u != kind]
+    r["unknown"] = False
+
+
+def _add_vendors(r, npcs):
+    """addVendors: append vendors the baked list lacks (harvested in game), keeping the rest."""
+    vendors = list(r["vendors"])
+    for n in npcs:
+        if int(n) not in vendors:
+            vendors.append(int(n))
+    r["vendors"] = vendors
+    if vendors:
+        _add_source(r, "vendor")
+
+
+def _add_drops(r, entries):
+    """addDrops: append [npc] / [npc, chance%] drops the baked list lacks. An NPC that sells the
+    recipe item is never a drop, as in merge_recipe."""
+    drops = list(r["drops"])
+    listed = {n for n, _ in drops}
+    for e in entries:
+        n = int(e[0])
+        if n in listed or n in r["vendors"]:
+            continue
+        drops.append((n, e[1] if len(e) > 1 else None))
+        listed.add(n)
+    r["dropTotal"] = r.get("dropTotal", len(r["drops"])) + len(drops) - len(r["drops"])
+    r["drops"] = drops
+    if drops:
+        _add_source(r, "drop")
+
+
 def apply_overrides(recipes, overrides):
     by_spell = {r["spell"]: r for r in recipes}
     applied = []
@@ -149,6 +184,12 @@ def apply_overrides(recipes, overrides):
             continue
         for field, value in patch.items():
             if field.startswith("_"):
+                continue
+            if field == "addVendors":
+                _add_vendors(r, value)
+                continue
+            if field == "addDrops":
+                _add_drops(r, value)
                 continue
             if field in ("drops", "objects", "containers"):
                 value = [(int(e[0]), e[1] if len(e) > 1 else None) for e in value]
