@@ -5,9 +5,9 @@ import pathlib
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from harness import Addon, lua_list  # noqa: E402
-from test_calculator import CALC, seed  # noqa: E402
-from test_tracked import first_enchant_without_output  # noqa: E402
+from harness import Addon, lua_list, plain  # noqa: E402
+from test_calculator import CALC, REAGENTS, PanelBase, seed  # noqa: E402
+from test_tracked import first_enchant_without_output, track  # noqa: E402
 
 # Plain names for Model.ExportText: "Name <id>", "Recipe <spellID>", "You" / "Nobody", the profession's name.
 NAMES = """
@@ -176,6 +176,81 @@ class ExportPopupTest(ExportBase):
         p = self.export()
         p.edit.scripts.OnEscapePressed(p.edit)
         self.assertFalse(p.shown)
+
+
+class ExportPanelTest(PanelBase):
+    def export(self):
+        self.a.call(self.c.export, "Click")
+        return self.UI.exportPopup
+
+    def test_recipe_export(self):
+        self.UI.SetCalcQuantity(3)
+        p = self.export()
+        self.assertTrue(p.text.startswith("Spell 3932: 3 crafts\n\nShopping\n"), p.text)
+        self.assertEqual(p.listName, "FP: Spell 3932")
+        self.assertEqual(self.c.export.label.text, "Export")
+
+    def test_items_unit_header(self):
+        self.open(2659)
+        self.UI.SetCalcUnit("items")
+        self.UI.SetCalcQuantity(10)
+        self.assertTrue(self.export().text.startswith("Spell 2659: 10 items\n"))
+
+    def test_tracked_export(self):
+        track(self.a, 3932, 2)
+        track(self.a, 3938)
+        self.UI.OpenTracked()
+        p = self.export()
+        self.assertTrue(p.text.startswith("Tracked recipes\n- Spell 3932: 2 crafts\n- Spell 3938: 1 craft\n\n"),
+                        p.text)
+        self.assertEqual(p.listName, "FP: Tracked")
+
+    def test_enabled_with_a_plan(self):
+        self.assertTrue(self.c.export.IsEnabled(self.c.export))
+
+    def test_disabled_without_reagents(self):
+        spell = min(k for k in self.ns.Data.Recipes[202].keys() if k not in REAGENTS)
+        self.open(spell, 202)
+        self.assertFalse(self.c.export.IsEnabled(self.c.export))
+
+    def test_disabled_when_nothing_tracked(self):
+        self.UI.OpenTracked()
+        self.assertEqual(self.c.message.text, self.L.TRACKED_EMPTY)
+        self.assertFalse(self.c.export.IsEnabled(self.c.export))
+
+    def test_reset_left_of_export(self):
+        self.ns.SetCraftMode(2840, "buy")
+        self.UI.RefreshCalculator()
+        self.assertTrue(self.c.reset.shown)
+        point, rel, rel_point = self.c.reset.GetPoint(self.c.reset)[:3]
+        self.assertEqual((point, rel_point), ("RIGHT", "LEFT"))
+        same = self.a.lua.eval("rawequal")
+        self.assertTrue(same(rel, self.c.export))
+        self.UI.OpenTracked()
+        self.assertTrue(same(self.c.reset.GetPoint(self.c.reset)[1], self.c.export))
+
+    def test_slash_export(self):
+        track(self.a, 3932)
+        self.a.slash("export")
+        self.assertTrue(self.UI.exportPopup.shown)
+        self.assertTrue(self.UI.exportPopup.text.startswith("Tracked recipes\n"))
+
+    def test_slash_export_nothing(self):
+        self.a.slash("EXPORT")
+        self.assertIn(self.L.EXPORT_NOTHING, [plain(s) for s in self.a.printed()][-1])
+        self.assertIsNone(self.UI.exportPopup)
+
+    def test_help_mentions_export(self):
+        self.assertIn("/fp export", plain(self.L.HELP))
+
+
+class SlashWithoutWindowTest(ExportBase):
+    def test_slash_export_without_window(self):
+        track(self.a, 3932)
+        self.a.slash("export")
+        p = self.ns.UI.exportPopup
+        self.assertTrue(p.shown)
+        self.assertTrue(p.text.startswith("Tracked recipes\n- Spell 3932: 1 craft\n"))
 
 
 if __name__ == "__main__":

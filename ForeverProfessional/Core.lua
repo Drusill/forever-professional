@@ -174,6 +174,9 @@ SlashCmdList.FOREVERPROFESSIONAL = function(msg)
     elseif cmd == "forget" then
         ns.ForgetCommand(rest)
         return
+    elseif cmd == "export" then
+        if ns.UI and ns.UI.ExportTracked then ns.UI.ExportTracked() end
+        return
     elseif cmd == "debug" then
         for _, line in ipairs(ns.UsedIn.DebugLines(rest:lower() == "gc")) do ns.Print(line) end
         for _, line in ipairs(ns.Harvest.DebugLines()) do ns.Print(line) end

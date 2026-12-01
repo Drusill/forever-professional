@@ -152,3 +152,25 @@ function UI.ExportPlan(plan, header, listName)
     TryFill(false)
     if not filled then C_Timer.After(FALLBACK_SECONDS, function() TryFill(true) end) end
 end
+
+-- Tracked recipes ------------------------------------------------------------------------------------
+
+-- "Tracked recipes", then "- <recipe>: <quantity>" per tracked recipe, in list order.
+function UI.TrackedExportHeader()
+    local lines = { L.EXPORT_TRACKED }
+    for _, e in ipairs(ns.TrackedList()) do
+        lines[#lines + 1] = L.EXPORT_TRACKED_LINE:format(M.RecipeDisplayName(e.spellID), ns.TrackedText(e))
+    end
+    return lines
+end
+
+-- /fp export: the tracked recipes' plan, without opening the window. False when nothing is tracked.
+function UI.ExportTracked()
+    local plan = ns.TrackedPlan()
+    if not plan then
+        ns.Print(L.EXPORT_NOTHING)
+        return false
+    end
+    UI.ExportPlan(plan, UI.TrackedExportHeader(), L.EXPORT_LIST_TRACKED)
+    return true
+end

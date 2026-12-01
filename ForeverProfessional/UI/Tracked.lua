@@ -135,6 +135,7 @@ local source = {
         if not plan then return L.TRACKED_EMPTY end
     end,
     render = { recipes = RenderRecipes },
+    Export = function() return UI.TrackedExportHeader(), L.EXPORT_LIST_TRACKED end,
 }
 
 function UI.IsTrackedShown()
