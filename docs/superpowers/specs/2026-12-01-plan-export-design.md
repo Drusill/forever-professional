@@ -193,6 +193,8 @@ feature and `/fp export`) describe it. `CHANGELOG.md` waits for the release.
 
 ## Checked in game (done when)
 
-- Text from a recipe plan and the tracked plan pasted into chat and into a notes addon.
+- Text from a recipe plan and the tracked plan copied with Ctrl+C and pasted complete outside the game
+  (Notepad or Discord), and into a notes addon if one is installed. Chat isn't a target: it takes one line
+  of at most 255 characters.
 - An Auctionator list created from both, then searched at the auction house; exporting again replaces it.
 - Without Auctionator loaded, no button and no error.
