@@ -175,6 +175,8 @@ L.OPTIONS_OWNERS = "Recipe items: who knows or can learn it"
 L.OPTIONS_TRACKED = "Tracked recipes: \"Needed for\" lines"
 L.OPTIONS_USED_IN = "Reagents: \"Used in\" lines"
 L.OPTIONS_USED_IN_NAMES = "Hold Shift to list the recipes"
+L.OPTIONS_DATA = "Data"
+L.OPTIONS_HARVEST = "Record recipe sources the addon lacks"
 
 -- /fp debug (UsedIn.lua)
 L.DEBUG_OFF = "Used in index: off (turn it on in /fp options)."
