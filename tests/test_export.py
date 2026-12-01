@@ -5,7 +5,7 @@ import pathlib
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from harness import Addon, lua_list, plain  # noqa: E402
+from harness import Addon, lua_list, plain, toc_metadata  # noqa: E402
 from test_calculator import CALC, REAGENTS, PanelBase, seed  # noqa: E402
 from test_tracked import first_enchant_without_output, track  # noqa: E402
 
@@ -251,6 +251,98 @@ class SlashWithoutWindowTest(ExportBase):
         p = self.ns.UI.exportPopup
         self.assertTrue(p.shown)
         self.assertTrue(p.text.startswith("Tracked recipes\n- Spell 3932: 1 craft\n"))
+
+
+AUCTIONATOR = """
+mock.ah = { converted = {}, lists = {} }
+Auctionator = { API = { v1 = {
+  ConvertToSearchString = function(caller, t)
+    mock.ah.converted[#mock.ah.converted + 1] = { caller = caller, s = t.searchString, exact = t.isExact,
+      q = t.quantity }
+    return '"' .. t.searchString .. '";' .. t.quantity
+  end,
+  CreateShoppingList = function(caller, name, list)
+    mock.ah.lists[#mock.ah.lists + 1] = { caller = caller, name = name, list = list }
+  end,
+} } }
+"""
+
+
+class AuctionatorTest(PanelBase):
+    def setUp(self):
+        super().setUp()
+        self.a.run("mock.bags[2589] = 2")
+        self.a.run(AUCTIONATOR)
+
+    def export(self):
+        self.UI.RefreshCalculator()
+        self.a.call(self.c.export, "Click")
+        return self.UI.exportPopup
+
+    def click(self, p):
+        self.a.call(p.auctionator, "Click")
+
+    def enabled(self, p):
+        return p.auctionator.IsEnabled(p.auctionator)
+
+    def test_creates_list_with_left_to_buy(self):
+        p = self.export()
+        self.assertTrue(p.auctionator.shown)
+        self.assertEqual(p.auctionator.label.text, "Create Auctionator list")
+        self.click(p)
+        conv = lua_list(self.a.mock.ah.converted)
+        self.assertNotIn("Item 2589", [c.s for c in conv])
+        self.assertIn(("Item 2770", True, 6), [(c.s, c.exact, c.q) for c in conv])
+        self.assertTrue(all(c.caller == "ForeverProfessional" for c in conv))
+        lists = lua_list(self.a.mock.ah.lists)
+        self.assertEqual([(lst.caller, lst.name, len(lua_list(lst.list))) for lst in lists],
+                         [("ForeverProfessional", "FP: Spell 3932", len(conv))])
+        self.assertEqual(lua_list(lists[0].list)[0], '"%s";%d' % (conv[0].s, conv[0].q))
+        self.assertTrue(plain(self.a.printed()[-1]).endswith('Auctionator list "FP: Spell 3932" created.'))
+
+    def test_tracked_list_name(self):
+        track(self.a, 3932)
+        self.UI.OpenTracked()
+        self.click(self.export())
+        self.assertEqual([lst.name for lst in lua_list(self.a.mock.ah.lists)], ["FP: Tracked"])
+
+    def test_button_hidden_without_auctionator(self):
+        self.a.run("Auctionator = nil")
+        self.assertFalse(self.export().auctionator.shown)
+
+    def test_button_hidden_with_partial_api(self):
+        self.a.run("Auctionator.API.v1.CreateShoppingList = nil")
+        self.assertFalse(self.export().auctionator.shown)
+
+    def test_button_follows_auctionator_loading_later(self):
+        self.a.run("Auctionator = nil")
+        self.export()
+        self.a.run(AUCTIONATOR)
+        self.assertTrue(self.export().auctionator.shown)
+
+    def test_disabled_with_nothing_to_buy(self):
+        self.a.run("mock.bags[2592] = 9; mock.bags[2770] = 99; mock.bags[2771] = 9")
+        p = self.export()
+        self.assertIsNotNone(p.text)
+        self.assertFalse(self.enabled(p))
+
+    def test_disabled_while_loading(self):
+        self.a.run("mock.itemNames = {}; mock.asyncItems = { [2770] = true }")
+        p = self.export()
+        self.assertIsNone(p.text)
+        self.assertFalse(self.enabled(p))
+        self.a.run("local q = mock.pendingItems; mock.pendingItems = {}; for _, f in ipairs(q) do f() end")
+        self.assertTrue(self.enabled(p))
+
+    def test_error_prints_failure(self):
+        self.a.run("Auctionator.API.v1.CreateShoppingList = function() error('bad') end")
+        p = self.export()
+        self.click(p)
+        self.assertIn("Auctionator couldn't create the list.", [plain(s) for s in self.a.printed()][-1])
+        self.assertTrue(p.shown)
+
+    def test_toc_optional_dep(self):
+        self.assertEqual(toc_metadata()["OptionalDeps"], ["Auctionator"])
 
 
 if __name__ == "__main__":

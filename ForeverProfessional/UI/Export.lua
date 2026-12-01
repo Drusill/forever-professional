@@ -60,6 +60,11 @@ local function Create()
     p.hint = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
     p.hint:SetPoint("BOTTOMLEFT", PAD, PAD + 4)
     p.hint:SetText(L.EXPORT_HINT)
+    p.auctionator = UI.CreateToggleButton(p, L.EXPORT_AUCTIONATOR, function()
+        if p.text then UI.CreateAuctionatorList(p.plan, p.listName) end
+    end)
+    p.auctionator:SetPoint("BOTTOMRIGHT", -PAD, PAD)
+    p.auctionator:Hide()
 
     local scroll = CreateFrame("ScrollFrame", "ForeverProfessionalExportScroll", p, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", PAD, -(PAD + 24))
@@ -115,10 +120,49 @@ local function Missing(ids)
     return out
 end
 
+-- Auctionator ----------------------------------------------------------------------------------------
+-- An optional dependency (## OptionalDeps), never bundled: its public API, Source/API/v1/ShoppingLists.lua.
+
+local CALLER = "ForeverProfessional"
+
+-- Auctionator.API.v1 when it has both calls the list needs, else nil (not loaded, or an older version).
+function UI.AuctionatorAPI()
+    local api = Auctionator and Auctionator.API and Auctionator.API.v1
+    if type(api) == "table" and type(api.ConvertToSearchString) == "function"
+        and type(api.CreateShoppingList) == "function" then
+        return api
+    end
+    return nil
+end
+
+-- A shopping list of what's left to buy, by exact name. Replaces a list with the same name; Auctionator
+-- searches it at once if the auction house is open. Its API raises errors on input it rejects.
+function UI.CreateAuctionatorList(plan, listName)
+    local api = UI.AuctionatorAPI()
+    if not api then return false end
+    local ok = pcall(function()
+        local searches = {}
+        for _, e in ipairs(M.ExportSearches(plan, UI.ExportNames())) do
+            searches[#searches + 1] = api.ConvertToSearchString(CALLER,
+                { searchString = e.name, isExact = true, quantity = e.quantity })
+        end
+        api.CreateShoppingList(CALLER, listName, searches)
+    end)
+    ns.Print(ok and L.EXPORT_LIST_DONE:format(listName) or L.EXPORT_LIST_FAILED)
+    return ok
+end
+
+-- Shown while Auctionator is loaded; enabled once the text is filled and something is left to buy.
+local function UpdateAuctionator(p)
+    p.auctionator:SetShown(UI.AuctionatorAPI() ~= nil)
+    p.auctionator:SetEnabled(p.text ~= nil and #M.ExportSearches(p.plan, UI.ExportNames()) > 0)
+end
+
 local function Fill(p, text)
     p.text = text
     p.edit:SetText(text)
     Select(p.edit)
+    UpdateAuctionator(p)
 end
 
 local generation = 0   -- a newer export makes the callbacks of older ones do nothing
@@ -130,6 +174,7 @@ function UI.ExportPlan(plan, header, listName)
     local gen = generation
     p.plan, p.listName, p.text = plan, listName, nil
     p.edit:SetText(L.EXPORT_LOADING)
+    UpdateAuctionator(p)
     p:Show()
 
     local ids = PlanItems(plan)

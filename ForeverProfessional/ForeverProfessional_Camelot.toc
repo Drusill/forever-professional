@@ -10,6 +10,7 @@
 ## AddonCompartmentFuncOnEnter: ForeverProfessional_OnAddonCompartmentEnter
 ## AddonCompartmentFuncOnLeave: ForeverProfessional_OnAddonCompartmentLeave
 ## SavedVariables: ForeverProfessionalDB [AllowLoadGameType camelot][ExcludeLoadGameType classic]
+## OptionalDeps: Auctionator
 
 Data\Data.xml [AllowLoadGameType camelot][ExcludeLoadGameType classic]
 
