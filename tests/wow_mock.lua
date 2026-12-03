@@ -26,6 +26,17 @@ function print(...)
     mock.printed[#mock.printed + 1] = table.concat(t, " ")
 end
 
+-- Secret values: mock.secrets[s] = true makes the string s secret, as the client returns some GUIDs in
+-- instances. Like the client, indexing one (s:match...) throws in addon code; issecretvalue tells.
+mock.secrets = {}
+function issecretvalue(v) return mock.secrets[v] == true end
+getmetatable("").__index = function(s, k)
+    if mock.secrets[s] then
+        error("attempt to index a secret string value, while execution tainted by 'ForeverProfessional'")
+    end
+    return string[k]
+end
+
 -- Lua/WoW globals ---------------------------------------------------------------
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
