@@ -57,18 +57,22 @@ local function Create()
     p.close = CreateFrame("Button", nil, p, "UIPanelCloseButton")
     p.close:SetPoint("TOPRIGHT", -2, -2)
 
-    p.hint = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
-    p.hint:SetPoint("BOTTOMLEFT", PAD, PAD + 4)
-    p.hint:SetText(L.EXPORT_HINT)
     p.auctionator = UI.CreateToggleButton(p, L.EXPORT_AUCTIONATOR, function()
         if p.text then UI.CreateAuctionatorList(p.plan, p.listName) end
     end)
     p.auctionator:SetPoint("BOTTOMRIGHT", -PAD, PAD)
     p.auctionator:Hide()
+    -- What the text is for, beside the button; it wraps to a second line when Auctionator is loaded.
+    p.hint = p:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+    p.hint:SetPoint("BOTTOMLEFT", PAD, PAD)
+    p.hint:SetPoint("BOTTOMRIGHT", p.auctionator, "BOTTOMLEFT", -8, 0)
+    p.hint:SetJustifyH("LEFT")
+    p.hint:SetWordWrap(true)
+    p.hint:SetText(L.EXPORT_HINT)
 
     local scroll = CreateFrame("ScrollFrame", "ForeverProfessionalExportScroll", p, "UIPanelScrollFrameTemplate")
     scroll:SetPoint("TOPLEFT", PAD, -(PAD + 24))
-    scroll:SetPoint("BOTTOMRIGHT", -(PAD + 20), PAD + 30)
+    scroll:SetPoint("BOTTOMRIGHT", -(PAD + 20), PAD + 34)
     UI.StyleScroll(scroll)
     local edit = CreateFrame("EditBox", nil, scroll)
     edit:SetMultiLine(true)
@@ -156,7 +160,9 @@ end
 
 -- Shown while Auctionator is loaded; enabled once the text is filled and something is left to buy.
 local function UpdateAuctionator(p)
-    p.auctionator:SetShown(UI.AuctionatorAPI() ~= nil)
+    local loaded = UI.AuctionatorAPI() ~= nil
+    p.auctionator:SetShown(loaded)
+    p.hint:SetText(loaded and L.EXPORT_HINT_AUCTIONATOR or L.EXPORT_HINT)
     p.auctionator:SetEnabled(p.text ~= nil and #M.ExportSearches(p.plan, UI.ExportNames()) > 0)
 end
 

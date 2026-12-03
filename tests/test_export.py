@@ -324,6 +324,15 @@ class AuctionatorTest(PanelBase):
         self.click(self.export())
         self.assertEqual([lst.name for lst in lua_list(self.a.mock.ah.lists)], ["FP: Tracked"])
 
+    def test_hint_points_to_the_list(self):
+        p = self.export()
+        self.assertEqual(p.hint.text,
+                         "Ctrl+C copies the text, to share or keep the plan. To shop, create an Auctionator list.")
+
+    def test_hint_without_auctionator(self):
+        self.a.run("Auctionator = nil")
+        self.assertEqual(self.export().hint.text, "Ctrl+C copies the text, to share or keep the plan.")
+
     def test_button_hidden_without_auctionator(self):
         self.a.run("Auctionator = nil")
         self.assertFalse(self.export().auctionator.shown)

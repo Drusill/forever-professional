@@ -145,7 +145,7 @@ New file, listed in the TOC after `UI/Tracked.lua`.
   about 420×320, centred, movable by its title, closed by its close button or Escape
   (`UISpecialFrames`).
 - Title `L.EXPORT_TITLE` ("Export"), a scrolling multi-line `EditBox` with the text, the hint
-  `L.EXPORT_HINT` ("Press Ctrl+C to copy, Esc to close."), and, when Auctionator is available, the
+  `L.EXPORT_HINT` ("Ctrl+C copies the text, to share or keep the plan."; with Auctionator loaded `L.EXPORT_HINT_AUCTIONATOR` adds "To shop, create an Auctionator list.", changed after the in-game check), and, when Auctionator is available, the
   `L.EXPORT_AUCTIONATOR` ("Create Auctionator list") button.
 - On show: focus the edit box and select all its text. Edits are undone (`OnTextChanged` with
   `userInput` restores the text), so the text stays what was exported. A click in the box selects all
