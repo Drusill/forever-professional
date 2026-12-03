@@ -157,8 +157,10 @@ function Harvest.RecordTrainer(npcID, name, spellIDs)
 end
 
 -- The NPC ID in a creature GUID ("Creature-0-25949-1-5496808-5287-BDABBB283A" -> 5287), or nil.
+-- In instances the client can hand back a secret GUID (seen in Dire Maul, 2026-12-02): reading it throws
+-- in addon code, so it gives nil and nothing is recorded.
 local function CreatureID(guid)
-    if type(guid) ~= "string" then return nil end
+    if type(guid) ~= "string" or (issecretvalue and issecretvalue(guid)) then return nil end
     return tonumber(guid:match("^Creature%-%d+%-%d+%-%d+%-%d+%-(%d+)%-"))
 end
 Harvest.CreatureID = CreatureID
