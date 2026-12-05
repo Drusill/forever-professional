@@ -167,6 +167,22 @@ class OptionsTest(unittest.TestCase):
         self.UI.RefreshOptions()
         self.assertFalse(self.UI.options.forget.disabled)
 
+    def test_forget_follows_choice_while_open(self):
+        self.open()
+        self.assertTrue(self.UI.options.forget.disabled)
+        self.UI.SetPlanChoice(2840, "buy")
+        self.assertFalse(self.UI.options.forget.disabled)
+
+    def test_disabled_looks_disabled(self):
+        self.open()
+        b = self.UI.options.forget
+        color = lambda: tuple(lua_list(b.label.color))
+        disabled = color()
+        self.a.ns.SetCraftMode(2840, "buy")
+        self.UI.RefreshOptions()
+        self.assertNotEqual(color(), disabled)
+        self.assertEqual(disabled, tuple(self.UI.HexColor(self.UI.COLORS.dim)))
+
     def test_forget_redraws_open_panel(self):
         self.a.ns.SetCraftMode(2840, "buy")
         self.a.slash("")

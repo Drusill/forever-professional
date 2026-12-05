@@ -112,6 +112,17 @@ local function CreateRow()
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.name:SetJustifyH("LEFT")
     r.name:SetWordWrap(false)
+    -- Hovering the name shows the item, like its icon.
+    r.nameCell = CreateFrame("Frame", nil, r)
+    r.nameCell:SetHeight(ROW_H)
+    r.nameCell:EnableMouse(true)
+    r.nameCell:SetScript("OnEnter", function(self)
+        if not (self.item and GameTooltip) then return end
+        GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+        GameTooltip:SetItemByID(self.item)
+        GameTooltip:Show()
+    end)
+    r.nameCell:SetScript("OnLeave", HideTooltip)
     r.needCell = Cell(r, NUM_W)
     r.need = r.needCell.text
     r.bagsCell = Cell(r, NUM_W)
@@ -156,9 +167,17 @@ local function CreateRow()
         end)
         b:SetScript("OnLeave", HideTooltip)
     end
-    r.mark = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
-    r.mark:SetText("*")
-    r.mark:SetTextColor(Hex(UI.COLORS.gold))
+    -- The saved-choice mark: hover says what it is, right-click forgets the choice.
+    r.mark = CreateFrame("Button", nil, r)
+    r.mark:SetSize(MARK_W, ROW_H)
+    r.mark.label = r.mark:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.mark.label:SetPoint("CENTER")
+    r.mark.label:SetText("*")
+    r.mark.label:SetTextColor(Hex(UI.COLORS.gold))
+    r.mark:RegisterForClicks("RightButtonUp")
+    r.mark:SetScript("OnClick", function(self) UI.SetPlanChoice(self.item, nil) end)
+    r.mark:SetScript("OnEnter", ShowLines)
+    r.mark:SetScript("OnLeave", HideTooltip)
     return r
 end
 
@@ -185,6 +204,9 @@ local function TakeRow(y, width, depth, compact)
     Place(r.slot, r, lay.slotX)
     Place(r.name, r, lay.nameX)
     r.name:SetWidth(lay.nameW)
+    Place(r.nameCell, r, lay.nameX)
+    r.nameCell:SetWidth(lay.nameW)
+    r.nameCell.item = nil
     Place(r.needCell, r, lay.needX)
     Place(r.planCell, r, lay.planX)
     if compact then
@@ -195,7 +217,8 @@ local function TakeRow(y, width, depth, compact)
         Place(r.crafter, r, lay.crafterX)
     end
     Place(r.switch, r, lay.switchX)
-    Place(r.mark, r, lay.markX + 2)
+    Place(r.mark, r, lay.markX)
+    r.mark.item, r.mark.lines = nil, nil
     r.switch:Hide()
     r.mark:Hide()
     r.arrow:Hide()
@@ -276,6 +299,8 @@ local function RenderRoot(root, y, width, entry)
     r.slot.icon:SetTexture(M.RecipeIcon(root.spellID, rec))
     r.name:SetText(M.RecipeDisplayName(root.spellID))
     r.name:SetWidth(r.lay.markX - r.lay.nameX - PAD - CRAFTER_W)
+    r.nameCell:SetWidth(r.lay.markX - r.lay.nameX - PAD - CRAFTER_W)
+    r.nameCell.item = root.item
     Place(r.crafter, r, r.lay.markX - CRAFTER_W)
     entry.crafter = UI.CrafterLabel(root.known)
     r.crafter:SetText(entry.crafter)
@@ -296,6 +321,7 @@ local function RenderItem(plan, node, depth, path, y, width, compact, pending, s
         ShowArrow(r, path, entry.expanded)
     end
     r.slot:SetItem(node.item)
+    r.nameCell.item = node.item
     local text = UI.ItemText(node.item, pending)
     if n.cycle then
         entry.note = L.CALC_CYCLE
@@ -339,14 +365,24 @@ local function RenderItem(plan, node, depth, path, y, width, compact, pending, s
             r.crafter:Show()
         end
     end
+    entry.mode = n.mode
     if n.switchable and not n.cycle then
-        entry.switch, entry.mode = true, n.mode
+        entry.switch = true
         local sw = r.switch
         sw.item, sw.default = node.item, n.default
         sw.current = n.kind == "craft" and "craft" or "buy"
         sw:SetSelected(sw.current)
         sw:Show()
-        r.mark:SetShown(n.mode ~= nil)
+        if n.mode then
+            r.mark.lines = { L.PLAN_MARK_TIP:format(n.default == "craft" and L.CALC_CRAFT or L.CALC_BUY) }
+        end
+    elseif n.mode then
+        -- A choice saved in another plan for an item this plan can't craft (it would need itself).
+        r.mark.lines = { L.PLAN_MARK_CYCLE_TIP:format(n.mode == "craft" and L.CALC_CRAFT or L.CALC_BUY) }
+    end
+    if n.mode then
+        r.mark.item = node.item
+        r.mark:Show()
     end
     Add(entry)
     return y + ROW_H, entry
@@ -367,7 +403,8 @@ function UI.RenderPlanView(plan, y, width, pending)
     local source = calc.source
     local compact = UI.PlanCompact(width)
     local states = States()
-    local shares = #plan.roots > 1 and M.PlanShares(plan) or nil
+    -- A source that already has its shares (the tracked plan caches them) passes them; others compute.
+    local shares = #plan.roots > 1 and ((source.Shares and source.Shares(plan)) or M.PlanShares(plan)) or nil
 
     local function Children(node, depth, path)
         for _, child in ipairs(node.children or {}) do
@@ -400,6 +437,7 @@ function UI.SetPlanChoice(itemID, mode)
     if not itemID then return end
     ns.SetCraftMode(itemID, mode)
     UI.RefreshCalculator()
+    if UI.RefreshOptions then UI.RefreshOptions() end
 end
 
 -- Header columns -----------------------------------------------------------------------------------------

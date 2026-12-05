@@ -339,17 +339,27 @@ function UI.CreateToggleButton(parent, label, onClick)
         self:SetWidth(2 * SEGMENT_PAD + self.label:GetStringWidth())
     end
 
-    function b:SetActive(v)
-        self.active = v and true or false
+    -- Gold while active; a disabled button's label is dimmed so it doesn't look clickable.
+    local function Paint(self)
         if self.active then
             self:SetBackdropColor(Hex("3a2b10"))
             self:SetBackdropBorderColor(Hex(UI.COLORS.bronze))
-            self.label:SetTextColor(Hex(UI.COLORS.gold))
         else
             self:SetBackdropColor(Hex(UI.COLORS.field))
             self:SetBackdropBorderColor(Hex(UI.COLORS.line2))
-            self.label:SetTextColor(Hex(UI.COLORS.muted))
         end
+        local color = (not self:IsEnabled() and UI.COLORS.dim) or (self.active and UI.COLORS.gold) or UI.COLORS.muted
+        self.label:SetTextColor(Hex(color))
+    end
+
+    function b:SetActive(v)
+        self.active = v and true or false
+        Paint(self)
+    end
+
+    function b:SetEnabled(v)
+        if v then self:Enable() else self:Disable() end
+        Paint(self)
     end
 
     b:SetText(label or "")

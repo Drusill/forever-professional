@@ -913,8 +913,9 @@ end
 -- Pass 1 decides each item once, depth first: raw (nothing creates it), craft (with which recipe) or buy.
 -- A maker is usable when its reagents can be read and none of them is on the current path (the items being
 -- crafted above it, and the root's output), so no item is ever crafted inside its own subtree. Crafting is
--- the default (kept in node.default) when someone knows a usable maker; ctx.mode overrides it. Makers rank: known by me, by an alt,
--- lowest learn skill, spell ID.
+-- the default (kept in node.default) when someone knows a usable maker; ctx.mode overrides it. Makers
+-- rank: known by me, by an alt, lowest learn skill, spell ID. An item that would need itself is bought
+-- whatever ctx.mode says; its node.mode still shows the choice saved for other plans.
 -- Then every item gets a level, its longest distance from a root, so it sits deeper than all its users.
 -- Pass 2 sums needs level by level, subtracts what's in the bags once per item and rounds to whole crafts
 -- on the total.
@@ -982,6 +983,7 @@ function M.PlanMaterials(roots, ctx)
         items[itemID] = node
         if onPath[itemID] then   -- a root's own output among its reagents
             node.kind, node.cycle, node.switchable = "buy", true, false
+            node.mode = Mode(itemID)
             return
         end
         if not M.RecipesCreating(itemID) then

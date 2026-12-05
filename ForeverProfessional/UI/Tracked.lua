@@ -121,7 +121,8 @@ end
 
 local source = {
     kind = "tracked", key = "tracked", title = L.TRACKED_TITLE, icon = ICON, showQuantity = false,
-    Plan = function() return ns.TrackedPlan() end,
+    Plan = function() return (ns.TrackedPlan()) end,
+    Shares = function() return select(2, ns.TrackedPlan()) end,
     Message = function(plan)
         if not plan then return L.TRACKED_EMPTY end
     end,

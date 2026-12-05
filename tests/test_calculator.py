@@ -696,6 +696,12 @@ class PlanViewTest(PanelBase):
         self.assertEqual((w.need.text, w.bags.text, w.bank.text), (str(n.need), "2", "1"))
         self.assertEqual(w.plan.text, "Buy %d" % n.buy)
 
+    def test_name_hover_shows_item(self):
+        self.a.g.enter(self.row("item", 2770).widget.nameCell)
+        self.assertEqual(self.a.g.GameTooltip.item, 2770)
+        self.a.g.enter(self.rows("root")[0].widget.nameCell)
+        self.assertEqual(self.a.g.GameTooltip.item, 4366)
+
     def test_zero_shows_dash(self):
         w = self.row("item", 2770).widget
         self.assertEqual((w.bags.text, w.bank.text), ("-", "-"))
@@ -872,7 +878,7 @@ class PlanSwitchTest(PanelBase):
         r = self.row("item", 2841)
         self.assertTrue(r.widget.switch.buttons["buy"].selected)
         self.assertTrue(r.widget.mark.shown)
-        self.assertEqual(r.widget.mark.text, "*")
+        self.assertEqual(r.widget.mark.label.text, "*")
         self.assertEqual(r.mode, "buy")
         self.assertFalse(r.expandable)                 # bought: no children
         self.assertIn("Item 2841 x1", plain(self.c.footer.text))
@@ -914,6 +920,26 @@ class PlanSwitchTest(PanelBase):
         self.assertFalse(row.switch)
         self.assertFalse(row.widget.switch.shown)
         self.assertIn(self.L.CALC_CYCLE, row.widget.name.text)
+
+    def test_cycle_item_shows_saved_choice(self):
+        # A choice saved in another plan (Goblin Mortar crafts 10577) still shows here, and can be forgotten.
+        self.ns.SetCraftMode(10577, "craft")
+        self.open(13240)
+        row = next(r for r in self.items() if r.item == 10577)
+        self.assertEqual(row.mode, "craft")
+        self.assertTrue(row.widget.mark.shown)
+        self.a.g.enter(row.widget.mark)
+        self.assertIn("Saved choice for other plans: Craft. Right-click to forget it.", self.tooltip())
+        self.a.call(row.widget.mark, "Click", "RightButton")
+        self.assertIsNone(self.ns.db.craftModes[10577])
+        row = next(r for r in self.items() if r.item == 10577)
+        self.assertFalse(row.widget.mark.shown)
+
+    def test_mark_right_click_restores_default(self):
+        self.ns.SetCraftMode(2841, "buy")
+        self.UI.RefreshCalculator()
+        self.a.call(self.row("item", 2841).widget.mark, "Click", "RightButton")
+        self.assertIsNone(self.ns.db.craftModes[2841])
 
     def test_no_reset_button(self):
         self.assertIsNone(self.c.reset)

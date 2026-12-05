@@ -149,6 +149,8 @@ L.PLAN_MORE_N = "+%d more"
 L.PLAN_HAVE_TIP = "Bags %d, bank %d"
 L.PLAN_SHARE_LINE = "%s: %d"
 L.PLAN_SWITCH_TIP = "Click to choose. Right-click: back to the default (%s)."
+L.PLAN_MARK_TIP = "Your choice, used in every plan. Right-click: back to the default (%s)."
+L.PLAN_MARK_CYCLE_TIP = "Saved choice for other plans: %s. Right-click to forget it."
 
 -- Tracked recipes
 L.TRACKED_CRAFTS = "%d crafts"

@@ -43,6 +43,7 @@ UI.CrafterLabel = CrafterLabel
 --   { kind, key, title, icon, showQuantity, Plan = fn() -> plan|nil,
 --     Update = fn(plan) (optional: header and quantity row), Message = fn(plan) -> text|nil (optional),
 --     RenderRoot = fn(i, root, y, width, entry) -> y (optional: the source's own root rows, UI/PlanView.lua),
+--     Shares = fn(plan) -> Model.PlanShares(plan) (optional: when the source caches them),
 --     Export = fn(plan) -> header lines, Auctionator list name (UI/Export.lua) }
 -- `key` names the source's expand state for the session. The recipe source below is the materials
 -- calculator; UI/Tracked.lua adds the tracked recipes.
@@ -240,7 +241,7 @@ function UI.CreateCalculator(parent)
     calc:SetAllPoints(parent)
     calc:SetFrameLevel(parent:GetFrameLevel() + 20)
     calc:EnableMouse(true)
-    calc.rows, calc.rendered = {}, {}
+    calc.rendered = {}
     calc.quantity, calc.unitKey = 1, "crafts"
 
     calc.back = UI.CreateIconButton(calc, BACK_ICON, L.CALC_BACK, function() UI.CloseCalculator() end)
