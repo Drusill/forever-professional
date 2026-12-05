@@ -404,6 +404,17 @@ class OutputTest(PlanBase):
         self.assertEqual(more, 1)
         self.assertEqual(p["items"][2770].need, 6)   # totals still complete
 
+    def test_tree_cap_marks_later_roots(self):
+        # A root drawn after the cap still says its reagents were cut, instead of showing none.
+        self.a.run("_ns.Model.PLAN_TREE_MAX = 5")
+        try:
+            p = self.plan([(3932, 1), (3938, 1)])
+        finally:
+            self.a.run("_ns.Model.PLAN_TREE_MAX = 400")
+        later = lua_list(p.tree[2].children)
+        self.assertEqual(len(later), 1)
+        self.assertTrue(later[0].more)
+
     def test_bags_and_bank_split(self):
         n = self.plan([(3932, 1)], have={2770: 5}, bags={2770: 2})["items"][2770]
         self.assertEqual((n.bags, n.bank, n.have), (2, 3, 5))
@@ -750,6 +761,15 @@ class PlanViewTest(PanelBase):
         lines = self.tooltip()
         for name in ("Item 2589 x2", "Item 2592 x1", "Item 2770 x6", "Item 2771 x1"):
             self.assertIn(name, lines)
+
+    def test_footer_overflow_with_bounded_width(self):
+        # In the client a font string with a width reports at most that width; the cut must not rely on it.
+        self.a.run("""local f = _ns.UI.calc.footer
+            f.GetStringWidth = function(self)
+                return math.min(#(self.text or "") * 6, _ns.UI.PlanFooterWidth())
+            end""")
+        self.a.call(self.UI.frame, "SetSize", 900, 540)
+        self.assertRegex(plain(self.c.footer.text), r", \+\d more$")
 
     def test_footer_tooltip_only_when_cut(self):
         self.a.g.enter(self.c.footerBox)

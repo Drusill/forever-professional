@@ -1123,7 +1123,8 @@ function M.PlanVerdict(n)
 end
 
 -- The reagent tree for display: per root, each branch's own amounts before inventory. Stops after
--- M.PLAN_TREE_MAX nodes, ending the list where it stopped with { more = true }.
+-- M.PLAN_TREE_MAX nodes, ending the list where it stopped with { more = true }; every root after that
+-- gets the same marker, so no root looks as if it needed nothing.
 M.PLAN_TREE_MAX = 400
 
 function M.PlanTree(plan)
@@ -1151,6 +1152,7 @@ function M.PlanTree(plan)
     local trees = {}
     for i, root in ipairs(plan.roots) do
         count = count + 1
+        capped = false
         trees[i] = { item = root.item, spellID = root.spellID, count = root.crafts,
             children = Children(root.reagents, root.crafts) }
     end

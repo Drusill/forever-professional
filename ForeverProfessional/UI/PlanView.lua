@@ -465,6 +465,12 @@ function UI.CreatePlanFooter(calc)
     calc.footer:SetAllPoints(box)
     calc.footer:SetJustifyH("LEFT")
     calc.footer:SetWordWrap(false)
+    -- The client reports at most a font string's width, so the footer can't measure its own overflow:
+    -- a hidden twin without a width does.
+    calc.footerMeasure = box:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
+    calc.footerMeasure:SetPoint("BOTTOMLEFT", box, "TOPLEFT", 0, 0)
+    calc.footerMeasure:SetWordWrap(false)
+    calc.footerMeasure:Hide()
 end
 
 -- The width the footer's text may take: the panel less its margins and the Export button.
@@ -492,7 +498,8 @@ function UI.UpdatePlanFooter(plan, blocked, pending)
     local maxW = UI.PlanFooterWidth()
     local function Fits(text)
         calc.footer:SetText(text)
-        return calc.footer:GetStringWidth() <= maxW
+        calc.footerMeasure:SetText(text)
+        return calc.footerMeasure:GetStringWidth() <= maxW
     end
     if Fits(prefix .. " " .. table.concat(items, ", ")) then return end
     -- Cut whole items until the rest, with "+N more", fits; the tooltip lists them all.
