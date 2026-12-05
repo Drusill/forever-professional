@@ -137,17 +137,19 @@ KNOWN = {3922: ["me"], 3926: ["me"], 3932: ["me"],
          2657: [MINA], 2659: [MINA], 3304: [MINA], 3307: [MINA], 3308: [MINA]}
 
 
-def lua_ctx(a, known=None, have=None, modes=None):
+def lua_ctx(a, known=None, have=None, modes=None, bags=None):
     """A plan context built by hand: reagents from the mock, the rest from Python dicts."""
     known = KNOWN if known is None else known
     known_src = ", ".join("[%d] = { %s }" % (s, ", ".join('"%s"' % k for k in ks)) for s, ks in known.items())
     have_src = ", ".join("[%d] = %d" % kv for kv in (have or {}).items())
     modes_src = ", ".join('[%d] = "%s"' % kv for kv in (modes or {}).items())
+    bags_src = ", ".join("[%d] = %d" % kv for kv in (bags or {}).items())
     return a.run("""
-        local known, have, modes = { %s }, { %s }, { %s }
+        local known, have, modes, bags = { %s }, { %s }, { %s }, { %s }
         return {
             reagents = _ns.Model.Reagents,
             have = function(id) return have[id] or 0 end,
+            bags = function(id) return bags[id] or 0 end,
             knownBy = function(line, id)
                 local out = { me = false, alts = {} }
                 for _, k in ipairs(known[id] or {}) do
@@ -156,7 +158,7 @@ def lua_ctx(a, known=None, have=None, modes=None):
                 return out
             end,
             mode = function(id) return modes[id] end,
-        }""" % (known_src, have_src, modes_src))
+        }""" % (known_src, have_src, modes_src, bags_src))
 
 
 def run_plan(a, roots, ctx):
@@ -402,6 +404,28 @@ class OutputTest(PlanBase):
         self.assertEqual(more, 1)
         self.assertEqual(p["items"][2770].need, 6)   # totals still complete
 
+    def test_bags_and_bank_split(self):
+        n = self.plan([(3932, 1)], have={2770: 5}, bags={2770: 2})["items"][2770]
+        self.assertEqual((n.bags, n.bank, n.have), (2, 3, 5))
+
+    def test_default_choice(self):
+        p = self.plan([(3932, 1)])
+        self.assertEqual(p["items"][2840].default, "craft")   # Mina smelts copper
+        self.assertIsNone(p["items"][2770].default)           # raw
+        p = self.plan([(3932, 1)], modes={2840: "buy"})
+        self.assertEqual(p["items"][2840].default, "craft")   # a saved choice doesn't move the default
+        self.assertEqual(p["items"][2840].kind, "buy")
+
+    def test_verdict(self):
+        V = self.M.PlanVerdict
+        p = self.plan([(3932, 1)])
+        self.assertEqual(V(p["items"][2840]), ("craft", 6))
+        self.assertEqual(V(p["items"][2770]), ("buy", 6))
+        p = self.plan([(3932, 1)], have={2770: 6})
+        self.assertEqual(V(p["items"][2770]), ("covered", 0))
+        p = self.plan([(3932, 1)], have={4363: 1})
+        self.assertEqual(V(p["items"][4363]), ("covered", 0))
+
 
 class ContextTest(unittest.TestCase):
     def setUp(self, setup=CALC):
@@ -428,6 +452,12 @@ class ContextTest(unittest.TestCase):
         self.a.run("mock.bags[4359] = 1; mock.bank[4359] = 2")
         n = self.plan()["items"][4359]
         self.assertEqual((n.have, n.crafts), (3, 1))
+
+    def test_context_bags_excludes_bank(self):
+        self.a.run("mock.bags[2770] = 2; mock.bank[2770] = 3")
+        self.assertEqual(self.ns.PlanContext().bags(2770), 2)
+        n = self.plan()["items"][2770]
+        self.assertEqual((n.bags, n.bank), (2, 3))
 
     def test_set_craft_mode(self):
         self.ns.SetCraftMode(2840, "buy")
