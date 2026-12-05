@@ -230,7 +230,8 @@ end
 --   { kind, title, icon, showQuantity, tabs = { {key, label}... }, Plan = fn() -> plan|nil,
 --     render = { [tab] = fn(plan, y, width, pending) -> y } (extra or replaced tabs),
 --     Update = fn(plan) (optional: header and quantity row), Message = fn(plan, tab) -> text|nil (optional),
---     Counts = fn(plan) -> { [tab] = n } (optional, added to the default counts) }
+--     Counts = fn(plan) -> { [tab] = n } (optional, added to the default counts),
+--     Export = fn(plan) -> header lines, Auctionator list name (UI/Export.lua) }
 -- The recipe source below is the materials calculator; UI/Tracked.lua adds the tracked recipes.
 
 local RENDER = { shopping = RenderShopping, steps = RenderSteps, tree = RenderTree }
@@ -293,6 +294,11 @@ local function RecipeSource(spellID, line)
         Message = function(plan)
             if not plan.roots[1].reagents then return L.CALC_NO_REAGENTS end
         end,
+        Export = function()
+            local name = M.RecipeDisplayName(spellID)
+            local qty = ns.TrackedText({ quantity = calc.quantity, unit = calc.unitKey })
+            return { L.EXPORT_HEADER:format(name, qty) }, L.EXPORT_LIST_RECIPE:format(name)
+        end,
     }
 end
 
@@ -320,8 +326,8 @@ local function LayoutSource(source)
     calc.top = q and TOP_H or TOP_H - QTY_ROW_H
     calc.tabs:ClearAllPoints()
     calc.tabs:SetPoint("TOPLEFT", 8, -(calc.top - 32))
-    calc.reset:ClearAllPoints()
-    calc.reset:SetPoint("TOPRIGHT", -8, -(calc.top - 32))
+    calc.export:ClearAllPoints()
+    calc.export:SetPoint("TOPRIGHT", -8, -(calc.top - 32))
     calc.rule:ClearAllPoints()
     calc.rule:SetPoint("TOPLEFT", 1, -(calc.top - 4))
     calc.rule:SetPoint("TOPRIGHT", -1, -(calc.top - 4))
@@ -359,6 +365,7 @@ function UI.RefreshCalculator()
     local pending, y = {}, 0
     local message = source.Message and source.Message(plan, calc.tab)
     local blocked = message ~= nil
+    calc.export:SetEnabled(plan ~= nil and not blocked)
     if not message and plan and calc.tab == "shopping" and toBuy == 0 then message = L.CALC_HAVE_ALL end
     calc.message:SetShown(message ~= nil)
     if message then
@@ -519,7 +526,14 @@ function UI.CreateCalculator(parent)
         ns.ResetCraftModes()
         UI.RefreshCalculator()
     end)
-    calc.reset:SetPoint("TOPRIGHT", -8, -68)
+    -- Export sits at the row's right edge, since Reset choices is hidden while no choice is saved.
+    calc.export = UI.CreateToggleButton(calc, L.EXPORT, function()
+        if calc.plan and calc.source and calc.source.Export then
+            UI.ExportPlan(calc.plan, calc.source.Export(calc.plan))
+        end
+    end)
+    calc.export:SetPoint("TOPRIGHT", -8, -68)
+    calc.reset:SetPoint("RIGHT", calc.export, "LEFT", -6, 0)
 
     calc.rule = calc:CreateTexture(nil, "BORDER")
     calc.rule:SetPoint("TOPLEFT", 1, -(TOP_H - 4))

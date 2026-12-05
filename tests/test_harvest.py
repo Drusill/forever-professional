@@ -121,6 +121,13 @@ class VendorTest(HarvestCase):
         self.a.run("mock.npc = nil; mock.merchant = { 252764 }; fire('MERCHANT_SHOW')")
         self.assertEqual(self.section("vendors"), {})
 
+    def test_secret_guid_in_an_instance(self):
+        # Seen in Dire Maul (2026-12-02): UnitGUID("npc") is a secret string there. Nothing to record, no error.
+        self.a.run("mock.secrets['%s'] = true" % guid(3500))
+        self.merchant(3500, [252764])
+        self.assertEqual(list(self.a.mock.errors.values()), [])
+        self.assertEqual(self.section("vendors"), {})
+
 
 class DropTest(HarvestCase):
     def loot(self, slots):
@@ -156,6 +163,12 @@ class DropTest(HarvestCase):
         self.assertEqual(self.section("drops"), {12418: {273096: TODAY}})
         self.assertEqual(self.a.lua.eval("function(ns) return ns.Harvest.stats.loot.recorded end")(self.a.ns), 1)
 
+    def test_secret_source_guid(self):
+        self.a.run("mock.secrets['%s'] = true" % guid(12418))
+        self.loot([(273096, guid(12418))])
+        self.assertEqual(list(self.a.mock.errors.values()), [])
+        self.assertEqual(self.section("drops"), {})
+
     def test_off(self):
         self.a.ns.db.harvest = False
         self.loot([(273096, guid(12418))])
@@ -173,6 +186,12 @@ class TrainerTest(HarvestCase):
         self.assertEqual(self.section("trainers"), {4596: {1252306: TODAY, 1263031: TODAY}})
         self.assertEqual(self.npc_entry(4596),
                          {"name": "Test Trainer", "map": 1444, "x": 74.7, "y": 31.1, "day": TODAY})
+
+    def test_secret_guid_in_an_instance(self):
+        self.a.run("mock.secrets['%s'] = true" % guid(4596))
+        self.trainer([1252306])
+        self.assertEqual(list(self.a.mock.errors.values()), [])
+        self.assertEqual(self.section("trainers"), {})
 
     def test_walk_is_capped(self):
         self.trainer([1252306] * 600)

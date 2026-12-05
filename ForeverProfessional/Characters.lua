@@ -217,12 +217,13 @@ function ns.ResetCraftModes()
 end
 
 -- Who crafts something: "You", the first alt's name (" +N" for more), or "Nobody"; and that kind.
-function ns.CrafterText(known)
+-- The alt's name is class-coloured, or plain with `plain` (for exported text).
+function ns.CrafterText(known, plain)
     local L = ns.L
     if known and known.me then return L.CALC_YOU, "me" end
     local alts = known and known.alts or {}
     if #alts > 0 then
-        local text = ns.CharLabel(alts[1])
+        local text = plain and ns.CharName(alts[1]) or ns.CharLabel(alts[1])
         if #alts > 1 then text = text .. " +" .. (#alts - 1) end
         return text, "alt"
     end
