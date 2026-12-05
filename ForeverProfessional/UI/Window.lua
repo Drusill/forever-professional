@@ -620,8 +620,12 @@ local function CreateToolbar(panel)
 
     -- Two rows. Top: the search box takes the width, the Filters button at its right.
     -- Bottom: All / Learned / Missing at the left, collapse all and expand all at the right.
+    -- The chevron at the far right hides the list (pointing left); the strip left behind shows it again.
+    UI.listCollapseButton = UI.CreateIconButton(bar, CHEVRON, L.LIST_HIDE, function() UI.SetListCollapsed(true) end)
+    UI.listCollapseButton:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    UI.listCollapseButton.icon:SetRotation(math.pi / 2)
     UI.filterButton = UI.CreateToggleButton(bar, L.FILTERS, function() UI.ToggleFilterMenu() end)
-    UI.filterButton:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    UI.filterButton:SetPoint("RIGHT", UI.listCollapseButton, "LEFT", -4, 0)
     UI.filterMenu = CreateFilterMenu(UI.frame, UI.filterButton)
 
     UI.filterControl = UI.CreateSegmented(bar, {
@@ -727,6 +731,10 @@ function UI.Create()
     listBody:SetPoint("BOTTOMRIGHT", 0, 0)
     f.listBody = listBody
     UI.CreateList(listBody)
+    UI.listExpandButton = UI.CreateIconButton(listPanel, CHEVRON, L.LIST_SHOW, function() UI.SetListCollapsed(false) end)
+    UI.listExpandButton:SetPoint("TOP", listPanel, "TOP", 0, -6)
+    UI.listExpandButton.icon:SetRotation(-math.pi / 2)
+    UI.ShowListParts()
 
     -- Right: detail pane (placed and sized by UI.Layout)
     local detail = UI.Panel(f)
@@ -788,7 +796,11 @@ function UI.Width()
 end
 
 -- The list's share of the width right of the rail, within its bounds; the detail pane gets the rest.
+-- Collapsed, the list is a strip holding only the chevron that brings it back.
+UI.LIST_STRIP_W = 24
+
 function UI.ListWidth(frameWidth)
+    if ns.Setting("listCollapsed") then return UI.LIST_STRIP_W end
     local avail = (frameWidth or UI.Width()) - UI.RAIL_W - 3 * UI.GAP
     return Clamp(math.floor(avail * LIST_SHARE), LIST_MIN, LIST_MAX)
 end
@@ -824,6 +836,24 @@ function UI.Layout()
     if UI.RelayoutList then UI.RelayoutList() end
     if UI.LayoutDetail then UI.LayoutDetail() end
     if UI.LayoutCalculator then UI.LayoutCalculator() end
+end
+
+-- Hide or show the recipe list (saved); only the player's clicks change it.
+function UI.ShowListParts()
+    local f = UI.frame
+    if not (f and f.listPanel) then return end
+    local collapsed = ns.Setting("listCollapsed") and true or false
+    f.bar:SetShown(not collapsed)
+    f.listBody:SetShown(not collapsed)
+    UI.listExpandButton:SetShown(collapsed)
+end
+
+function UI.SetListCollapsed(collapsed)
+    if not ns.db then return end
+    ns.db.listCollapsed = collapsed and true or false
+    if collapsed then UI.CloseFilterMenu() end
+    UI.ShowListParts()
+    UI.Layout()
 end
 
 -- State changes ------------------------------------------------------------------------------

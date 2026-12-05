@@ -48,6 +48,7 @@ local DEFAULTS = {
     filters = {},     -- filter menu: [item key from Model.FILTER_GROUPS] = true
     craftModes = {},  -- materials calculator: [itemID] = "craft" | "buy", overriding the default
     tracked = {},     -- tracked recipes, in order: { {spellID, line, quantity, unit = "crafts"|"items"}... }
+    listCollapsed = false,  -- the recipe list hidden to a strip, giving the detail pane its width
     minimapAngle = 225,     -- minimap button position, degrees (0 = right, 90 = top)
     minimapHidden = false,
     -- Options window: item tooltip blocks, each on by default.
