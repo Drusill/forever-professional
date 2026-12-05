@@ -6,6 +6,7 @@ local L = ns.L
 local UI = ns.UI
 
 local W, PAD, ROW_H, HEADER_H, GAP, INDENT = 320, 14, 22, 18, 8, 18
+local CONFIRM_SECONDS = 5   -- how long "Forget all craft / buy choices" waits for its second click
 
 -- Rows in display order. A row without get/set is a boolean in ns.db named by its key.
 local function Rows()
@@ -42,6 +43,39 @@ function UI.RefreshOptions()
         r:SetChecked(Get(r.def))
         r:SetEnabled(not r.def.enabledBy or ns.Setting(r.def.enabledBy))
     end
+    f.forget:SetEnabled(next(ns.db.craftModes) ~= nil)
+end
+
+-- "Forget all craft / buy choices": the first click arms it for a few seconds, the second forgets them.
+local function CreateForget(f, y)
+    local h = f:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    h:SetPoint("TOPLEFT", PAD, -y)
+    h:SetText(L.OPTIONS_PLANS)
+    y = y + HEADER_H
+    local b
+    local function Disarm()
+        b.armed = false
+        b:SetText(L.OPTIONS_FORGET_CHOICES)
+    end
+    b = UI.CreateToggleButton(f, L.OPTIONS_FORGET_CHOICES, function(self)
+        if not self.armed then
+            self.armed = true
+            self.armedAt = (self.armedAt or 0) + 1
+            local armedAt = self.armedAt
+            self:SetText(L.OPTIONS_FORGET_CONFIRM)
+            C_Timer.After(CONFIRM_SECONDS, function()
+                if self.armed and self.armedAt == armedAt then Disarm() end
+            end)
+            return
+        end
+        Disarm()
+        ns.ResetCraftModes()
+        if UI.RefreshCalculator then UI.RefreshCalculator() end
+        UI.RefreshOptions()
+    end)
+    b:SetPoint("TOPLEFT", PAD, -y)
+    f.forget = b
+    return y + ROW_H + 2
 end
 
 local function Create()
@@ -92,6 +126,7 @@ local function Create()
         f.order[#f.order + 1] = r
         y = y + ROW_H
     end
+    y = CreateForget(f, y + GAP)
     f.contentBottom = y + PAD
     f:SetHeight(f.contentBottom)
     f:Hide()
