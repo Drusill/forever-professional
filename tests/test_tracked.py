@@ -406,37 +406,35 @@ class PlanSourceTest(UIBase):
         super().setUp()
         self.select(3932)
         self.a.run("""
-            _extraCalls = 0
+            _rootCalls = 0
             _source = {
-                kind = "test", title = "Test plan", icon = 134400, showQuantity = false,
-                tabs = { { key = "shopping", label = "Shopping" }, { key = "steps", label = "Steps" },
-                         { key = "tree", label = "Tree" }, { key = "extra", label = "Extra" } },
+                kind = "test", key = "test", title = "Test plan", icon = 134400, showQuantity = false,
                 Plan = function()
                     return _ns.Model.PlanMaterials({ { spellID = 3932, line = 202, crafts = 1 },
                         { spellID = 3938, line = 202, crafts = 1 } }, _ns.PlanContext())
                 end,
-                render = { extra = function(plan, y, width, pending)
-                    _extraCalls = _extraCalls + 1
-                    return y + 10
-                end },
-            }""")
+            }
+            _rootSource = setmetatable({ key = "test-roots", RenderRoot = function(i, root, y, width, entry)
+                _rootCalls = _rootCalls + 1
+                return y + 10
+            end }, { __index = _source })""")
         self.c = self.UI.calc
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_open_custom_source(self):
         self.a.run("_ns.UI.OpenPlanPanel(_source)")
         self.assertTrue(self.c.shown)
         self.assertEqual(self.c.title.text, "Test plan")
         self.assertFalse(self.c.qty.shown)
         self.assertFalse(self.c.qtyLabel.shown)
-        shop = [(r.item, r.need) for r in lua_list(self.c.rendered) if r.kind == "shop"]
-        self.assertEqual(shop, COMBINED_SHOPPING)
+        roots = [r.spellID for r in lua_list(self.c.rendered) if r.kind == "root"]
+        self.assertEqual(roots, [3932, 3938])
+        items = {r.item for r in lua_list(self.c.rendered) if r.kind == "item"}
+        self.assertTrue({i for i, _ in COMBINED_SHOPPING} <= items)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
-    def test_custom_tab(self):
-        self.a.run("_ns.UI.OpenPlanPanel(_source); _ns.UI.SetCalcTab('extra')")
-        self.assertEqual(self.a.g._extraCalls, 1)
-        self.assertEqual(self.c.tab, "extra")
+    def test_custom_root_rows(self):
+        self.a.run("_ns.UI.OpenPlanPanel(_rootSource); _rootCalls = 0; _ns.UI.RefreshCalculator()")
+        self.assertEqual(self.a.g._rootCalls, 2)   # once per root and redraw
+        self.assertEqual([r.kind for r in lua_list(self.c.rendered)].count("root"), 2)
 
     def test_calculator_source_kind(self):
         self.a.call(self.UI.detail.header.calcButton, "Click")
@@ -519,8 +517,11 @@ class TrackedPanelTest(UIBase):
     def row(self, spell):
         return next(r for r in self.rows() if r.spellID == spell)
 
-    def tab_count(self, key):
-        return self.c.tabs.buttons[key].count.text
+    def items(self):
+        return self.rows("item")
+
+    def tooltip(self):
+        return [plain(l) for l in lua_list(self.a.g.GameTooltip.lines)]
 
     def test_header_button(self):
         self.assertEqual(self.button.label.text, "Tracked")
@@ -528,18 +529,15 @@ class TrackedPanelTest(UIBase):
         track(self.a, 2659, 6, "items")
         self.assertEqual(self.button.label.text, "Tracked 2")
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_opens_and_toggles(self):
         self.open()
         self.assertTrue(self.c.shown)
         self.assertEqual(self.c.source.kind, "tracked")
         self.assertEqual(self.c.title.text, "Tracked recipes")
-        self.assertEqual(self.c.tab, "recipes")
         self.assertFalse(self.c.qty.shown)
         self.open()
         self.assertFalse(self.c.shown)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_recipes_rows(self):
         track(self.a, 3932)
         track(self.a, 2659, 6, "items")
@@ -548,9 +546,10 @@ class TrackedPanelTest(UIBase):
         self.assertEqual(got, [(3932, 1, "crafts", "You"), (2659, 6, "items", "Mina")])
         self.assertFalse(self.row(3932).widget.unit.shown)
         self.assertTrue(self.row(2659).widget.unit.shown)
-        self.assertEqual(self.tab_count("recipes"), "2")
+        self.assertEqual([r.path for r in self.rows()], ["3932", "2659"])
+        self.assertTrue(all(r.expanded for r in self.rows()))
+        self.assertTrue(self.row(3932).widget.arrow.shown)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_edit_quantity(self):
         track(self.a, 3932)
         self.open()
@@ -563,7 +562,6 @@ class TrackedPanelTest(UIBase):
         self.assertEqual(box.text, "3")
         self.assertEqual(self.ns.GetTracked(3932).quantity, 3)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_unit_switch(self):
         track(self.a, 2659, 6, "items")
         self.open()
@@ -571,7 +569,6 @@ class TrackedPanelTest(UIBase):
         self.a.call(unit.buttons["crafts"], "Click")
         self.assertEqual((self.ns.GetTracked(2659).unit, self.ns.GetTracked(2659).quantity), ("crafts", 6))
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_untrack_row(self):
         track(self.a, 3932)
         track(self.a, 2659)
@@ -580,52 +577,86 @@ class TrackedPanelTest(UIBase):
         self.assertEqual([r.spellID for r in self.rows()], [2659])
         self.assertEqual(self.button.label.text, "Tracked 1")
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
-    def test_combined_tabs(self):
+    def test_opens_on_tree(self):
         track(self.a, 3932)
         track(self.a, 3938)
         self.open()
-        self.UI.SetCalcTab("shopping")
-        self.assertEqual([(r.item, r.need) for r in self.rows("shop")], COMBINED_SHOPPING)
-        self.assertEqual(self.tab_count("shopping"), "5")
-        self.assertEqual(self.rows(), [])   # the Recipes rows are hidden on other tabs
-        self.UI.SetCalcTab("steps")
-        self.assertEqual([r.item for r in self.rows("step")], COMBINED_STEPS)
-        self.UI.SetCalcTab("tree")
-        self.assertEqual(len([r for r in self.rows("node") if r.depth == 0]), 2)
+        kinds = [r.kind for r in lua_list(self.c.rendered)]
+        self.assertEqual(kinds.count("tracked"), 2)
+        self.assertEqual(kinds[0], "tracked")
+        self.assertIn("item", kinds)
+        self.assertIsNone(self.c.tabs)
+        # Each root's reagents follow its row.
+        rendered = lua_list(self.c.rendered)
+        second = kinds.index("tracked", 1)
+        self.assertEqual(rendered[second].spellID, 3938)
+        self.assertEqual({r.item for r in rendered[second + 1:]}, {2841, 2880, 2840, 3576, 2770, 2771})
+        self.a.call(self.UI.frame, "SetSize", 1200, 640)   # wide enough for the whole strip
+        self.assertEqual(plain(self.c.footer.text),
+                         "To buy (5): Item 2589 x2, Item 2592 x1, Item 2770 x7, Item 2771 x2, Item 2880 x1")
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
-    def test_recipe_rows_hidden_off_tab(self):
+    def test_shared_item_same_numbers(self):
+        track(self.a, 3932)
+        track(self.a, 3938)   # both use Bronze Bar 2841
+        self.open()
+        bronze = [r for r in self.items() if r.item == 2841]
+        self.assertEqual(len(bronze), 2)
+        self.assertEqual(len({(r.need, r.bags, r.bank, r.verdict, r.count) for r in bronze}), 1)
+        self.a.call(bronze[0].widget.switch.buttons["buy"], "Click")
+        bronze = [r for r in self.items() if r.item == 2841]
+        self.assertEqual(len(bronze), 2)
+        self.assertTrue(all(r.widget.switch.buttons["buy"].selected for r in bronze))
+        self.assertTrue(all(r.widget.mark.shown for r in bronze))
+
+    def test_shares_tooltip(self):
+        track(self.a, 3932)
+        track(self.a, 3938)
+        self.open()
+        r = next(r for r in self.items() if r.item == 2841)
+        self.a.g.enter(r.widget.needCell)
+        self.assertEqual([l for l in self.tooltip() if l.startswith("Spell ")], ["Spell 3932: 1", "Spell 3938: 2"])
+
+    def test_no_shares_tooltip_for_one_root(self):
+        track(self.a, 3932)
+        track(self.a, 3938)
+        self.open()
+        r = next(r for r in self.items() if r.item == 2880)   # only Bronze Tube uses it
+        self.a.g.enter(r.widget.needCell)
+        self.assertEqual([l for l in self.tooltip() if l.startswith("Spell ")], [])
+
+    def test_untrack_keeps_other_state(self):
+        track(self.a, 3932)
+        track(self.a, 3938)
+        self.open()
+        self.a.call(self.row(3938).widget.arrow, "Click")
+        self.assertFalse(self.row(3938).expanded)
+        self.a.call(self.row(3932).widget.untrack, "Click")
+        self.assertEqual([r.spellID for r in self.rows()], [3938])
+        self.assertFalse(self.row(3938).expanded)
+        self.assertEqual(self.items(), [])
+
+    def test_collapse_root_hides_tree(self):
+        track(self.a, 3932)
+        self.open()
+        self.a.call(self.row(3932).widget.arrow, "Click")
+        self.assertEqual([r.kind for r in lua_list(self.c.rendered)], ["tracked"])
+
+    def test_tracked_rows_hidden_on_calculator(self):
         track(self.a, 3932)
         self.open()
         widget = self.row(3932).widget
-        self.UI.SetCalcTab("shopping")
+        self.a.call(self.UI.detail.header.calcButton, "Click")
         self.assertFalse(widget.shown)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
-    def test_switch_and_reset(self):
-        track(self.a, 3932)
-        track(self.a, 3938)
-        self.open()
-        self.UI.SetCalcTab("tree")
-        self.UI.ToggleCraftMode(2841)
-        self.UI.SetCalcTab("shopping")
-        self.assertIn(2841, [r.item for r in self.rows("shop")])
-        self.a.call(self.c.reset, "Click")
-        self.assertNotIn(2841, [r.item for r in self.rows("shop")])
-
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_empty(self):
         track(self.a, 3932)
         self.open()
         self.ns.UntrackRecipe(3932)
-        for tab in ("recipes", "shopping"):
-            self.UI.SetCalcTab(tab)
-            self.assertTrue(self.c.message.shown)
-            self.assertEqual(self.c.message.text, self.L.TRACKED_EMPTY)
-            self.assertEqual(lua_list(self.c.rendered), [])
+        self.assertTrue(self.c.message.shown)
+        self.assertEqual(self.c.message.text, self.L.TRACKED_EMPTY)
+        self.assertEqual(lua_list(self.c.rendered), [])
+        self.assertEqual(self.c.footer.text, "")
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_row_click_selects_recipe(self):
         track(self.a, 2659)
         self.open()
@@ -633,26 +664,23 @@ class TrackedPanelTest(UIBase):
         self.assertEqual((self.UI.state.line, self.UI.state.selected), (186, 2659))
         self.assertFalse(self.c.shown)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_row_highlights_on_hover(self):
         # The icon and name open the recipe: one highlighted button covers both, the slot lets clicks through.
         track(self.a, 2659)
         self.open()
         w = self.row(2659).widget
         self.assertEqual(w.nameButton.highlightTexture, r"Interface\QuestFrame\UI-QuestTitleHighlight")
-        self.assertEqual(w.nameButton.GetPoint(w.nameButton)[3], 0)
+        self.assertEqual(w.nameButton.GetPoint(w.nameButton)[3], self.UI.PLAN_ARROW_W)   # right of the arrow
         self.assertIs(w.slot.mouseEnabled, False)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_live_updates(self):
         track(self.a, 3932, 2)
         self.open()
         cast(self.a, 3932)
         self.assertEqual(self.row(3932).quantity, 1)
-        self.UI.SetCalcTab("shopping")
         self.a.run('mock.bags[2770] = 6; fire("BAG_UPDATE_DELAYED")')
-        copper = next(r for r in self.rows("shop") if r.item == 2770)
-        self.assertEqual(copper.buy, 0)
+        copper = next(r for r in self.items() if r.item == 2770)
+        self.assertEqual((copper.bags, copper.verdict), (6, "covered"))
 
     def test_closes(self):
         self.open()
@@ -662,7 +690,6 @@ class TrackedPanelTest(UIBase):
         self.a.slash("")
         self.assertFalse(self.c.shown)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_never_blizzard_tracking_panel(self):
         track(self.a, 2659, 6, "items")
         self.open()
@@ -671,7 +698,6 @@ class TrackedPanelTest(UIBase):
         self.a.call(self.row(2659).widget.untrack, "Click")
         self.assertIsNone(self.a.mock.blizzardTracked)
 
-    @unittest.skip("tracked moves to the plan view in Task 5")
     def test_fits_minimum_window(self):
         self.at_minimum_size()
         track(self.a, 3932, 999)
@@ -683,7 +709,9 @@ class TrackedPanelTest(UIBase):
         self.assertLessEqual(left + 12 + self.button.width + 16 + right, self.UI.Width() - self.UI.RAIL_W)
         self.open()
         unit_w = self.row(2659).widget.unit.width
-        self.assertGreaterEqual(self.UI.TrackedRowLayout(self.UI.DetailContentWidth(), unit_w).nameW, 120)
+        lay = self.UI.TrackedRowLayout(self.UI.DetailContentWidth(), unit_w)
+        self.assertGreaterEqual(lay.nameW, 120)
+        self.assertGreaterEqual(lay.nameX, 12 + 20)   # the arrow, then the icon
 
 
 if __name__ == "__main__":

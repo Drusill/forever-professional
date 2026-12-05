@@ -90,16 +90,24 @@ UI.AddCalcPool(function()
     for _, r in ipairs(rows) do r:Hide() end
 end)
 
+-- The expand arrow of a node: pointing right = collapsed, down = expanded. RenderPlanView sets its path.
+UI.PLAN_ARROW_W = ARROW_W
+
+function UI.CreatePlanArrow(parent)
+    local a = CreateFrame("Button", nil, parent)
+    a:SetSize(ARROW_W, ROW_H)
+    a.icon = a:CreateTexture(nil, "ARTWORK")
+    a.icon:SetSize(10, 10)
+    a.icon:SetPoint("CENTER")
+    a.icon:SetTexture(CHEVRON)
+    a:SetScript("OnClick", function(self) UI.SetPlanExpanded(self.path, not self.expanded) end)
+    return a
+end
+
 local function CreateRow()
     local r = CreateFrame("Frame", nil, UI.calc.child)
     r:SetHeight(ROW_H)
-    r.arrow = CreateFrame("Button", nil, r)
-    r.arrow:SetSize(ARROW_W, ROW_H)
-    r.arrow.icon = r.arrow:CreateTexture(nil, "ARTWORK")
-    r.arrow.icon:SetSize(10, 10)
-    r.arrow.icon:SetPoint("CENTER")
-    r.arrow.icon:SetTexture(CHEVRON)
-    r.arrow:SetScript("OnClick", function(self) UI.SetPlanExpanded(self.path, not self.expanded) end)
+    r.arrow = UI.CreatePlanArrow(r)
     r.slot = UI.CreateSlot(r, SLOT)
     r.name = r:CreateFontString(nil, "OVERLAY", "GameFontHighlightSmall")
     r.name:SetJustifyH("LEFT")
@@ -276,7 +284,7 @@ local function RenderRoot(root, y, width, entry)
     return y + ROW_H
 end
 
-local function RenderItem(plan, node, depth, path, y, width, compact, pending, states)
+local function RenderItem(plan, node, depth, path, y, width, compact, pending, states, shares)
     local n = plan.items[node.item]
     local r = TakeRow(y, width, depth, compact)
     local verdict, count = M.PlanVerdict(n)
@@ -297,6 +305,15 @@ local function RenderItem(plan, node, depth, path, y, width, compact, pending, s
 
     r.need:SetText(Count(n.need))
     r.needCell:Show()
+    -- An item several roots use: each root's own share, before inventory.
+    local share = shares and shares[node.item]
+    if share and #share > 1 then
+        local lines = { L.PLAN_NEED }
+        for _, s in ipairs(share) do
+            lines[#lines + 1] = L.PLAN_SHARE_LINE:format(M.RecipeDisplayName(plan.roots[s.root].spellID), s.need)
+        end
+        r.needCell.lines = lines
+    end
     if compact then
         r.have:SetText(Count(n.have))
         r.haveCell.lines = { L.PLAN_HAVE_TIP:format(n.bags, n.bank) }
@@ -350,6 +367,7 @@ function UI.RenderPlanView(plan, y, width, pending)
     local source = calc.source
     local compact = UI.PlanCompact(width)
     local states = States()
+    local shares = #plan.roots > 1 and M.PlanShares(plan) or nil
 
     local function Children(node, depth, path)
         for _, child in ipairs(node.children or {}) do
@@ -358,7 +376,7 @@ function UI.RenderPlanView(plan, y, width, pending)
             else
                 local childPath = path .. ">" .. child.item
                 local entry
-                y, entry = RenderItem(plan, child, depth, childPath, y, width, compact, pending, states)
+                y, entry = RenderItem(plan, child, depth, childPath, y, width, compact, pending, states, shares)
                 if entry.expanded then Children(child, depth + 1, childPath) end
             end
         end
