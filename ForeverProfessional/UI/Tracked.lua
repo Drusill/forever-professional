@@ -119,7 +119,7 @@ end
 -- The tracked source ---------------------------------------------------------------------------------------
 
 local source = {
-    kind = "tracked", title = L.TRACKED_TITLE, icon = ICON, showQuantity = false,
+    kind = "tracked", key = "tracked", title = L.TRACKED_TITLE, icon = ICON, showQuantity = false,
     tabs = {
         { key = "recipes", label = L.TRACKED_RECIPES },
         { key = "shopping", label = L.CALC_SHOPPING },
