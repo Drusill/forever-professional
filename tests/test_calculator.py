@@ -833,6 +833,73 @@ class PlanViewTest(PanelBase):
         self.assertGreaterEqual(self.UI.CalcVisibleHeight(), 300)
 
 
+class PlanSwitchTest(PanelBase):
+    def test_switch_shows_state(self):
+        r = self.row("item", 2841)
+        self.assertTrue(r.switch)
+        self.assertTrue(r.widget.switch.shown)
+        self.assertTrue(r.widget.switch.buttons["craft"].selected)
+        self.assertFalse(r.widget.switch.buttons["buy"].selected)
+        self.assertFalse(r.widget.mark.shown)
+        self.assertIsNone(r.mode)
+        raw = self.row("item", 2770)
+        self.assertFalse(raw.switch)
+        self.assertFalse(raw.widget.switch.shown)
+
+    def test_switch_click_saves(self):
+        self.a.call(self.row("item", 2841).widget.switch.buttons["buy"], "Click")
+        self.assertEqual(self.ns.db.craftModes[2841], "buy")
+        r = self.row("item", 2841)
+        self.assertTrue(r.widget.switch.buttons["buy"].selected)
+        self.assertTrue(r.widget.mark.shown)
+        self.assertEqual(r.widget.mark.text, "*")
+        self.assertEqual(r.mode, "buy")
+        self.assertFalse(r.expandable)                 # bought: no children
+        self.assertIn("Item 2841 x1", plain(self.c.footer.text))
+
+    def test_click_current_side_saves_nothing(self):
+        renders = self.c.renders
+        self.a.call(self.row("item", 2841).widget.switch.buttons["craft"], "Click")
+        self.assertIsNone(self.ns.db.craftModes[2841])
+        self.assertEqual(self.c.renders, renders)
+
+    def test_right_click_restores_default(self):
+        self.ns.SetCraftMode(2841, "buy")
+        self.UI.RefreshCalculator()
+        self.a.call(self.row("item", 2841).widget.switch.buttons["buy"], "Click", "RightButton")
+        self.assertIsNone(self.ns.db.craftModes[2841])
+        r = self.row("item", 2841)
+        self.assertTrue(r.widget.switch.buttons["craft"].selected)
+        self.assertFalse(r.widget.mark.shown)
+
+    def test_saved_default_side_shows_mark(self):
+        # Saving the side that's already the default still marks it: the choice is kept if the default moves.
+        self.ns.SetCraftMode(2841, "craft")
+        self.UI.RefreshCalculator()
+        r = self.row("item", 2841)
+        self.assertTrue(r.widget.mark.shown)
+        self.assertEqual(r.mode, "craft")
+
+    def test_switch_tooltip_names_default(self):
+        self.a.g.enter(self.row("item", 2841).widget.switch.buttons["buy"])
+        self.assertIn("Click to choose. Right-click: back to the default (Craft).", self.tooltip())
+
+    def test_switch_fits_column(self):
+        self.assertLessEqual(self.row("item", 2841).widget.switch.width, 84)
+
+    def test_cycle_item_has_no_switch(self):
+        self.open(13240)
+        row = next(r for r in self.items() if r.item == 10577)
+        self.assertEqual(row.note, self.L.CALC_CYCLE)
+        self.assertFalse(row.switch)
+        self.assertFalse(row.widget.switch.shown)
+        self.assertIn(self.L.CALC_CYCLE, row.widget.name.text)
+
+    def test_no_reset_button(self):
+        self.assertIsNone(self.c.reset)
+        self.assertIsNone(self.UI.ToggleCraftMode)
+
+
 class PlanViewCoveredTest(PanelBase):
     # The bank covers the Copper Modulator before the panel first opens.
     setup = CALC + "mock.bank[4363] = 1"

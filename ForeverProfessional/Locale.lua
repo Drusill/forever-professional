@@ -148,6 +148,7 @@ L.PLAN_BUY_N = "Buy %d"
 L.PLAN_TO_BUY = "To buy (%d):"
 L.PLAN_MORE_N = "+%d more"
 L.PLAN_HAVE_TIP = "Bags %d, bank %d"
+L.PLAN_SWITCH_TIP = "Click to choose. Right-click: back to the default (%s)."
 
 -- Tracked recipes
 L.TRACKED_CRAFTS = "%d crafts"

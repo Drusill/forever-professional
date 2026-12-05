@@ -122,6 +122,35 @@ local function CreateRow()
     r.crafter:SetJustifyH("LEFT")
     r.crafter:SetWordWrap(false)
     r.crafter:SetWidth(CRAFTER_W)
+    -- Craft | Buy shows the item's state. Left-click on the other side saves it; right-click on either side
+    -- forgets the saved choice, back to the default.
+    r.switch = UI.CreateSegmented(r, {
+        { key = "craft", label = L.CALC_CRAFT },
+        { key = "buy", label = L.CALC_BUY },
+    })
+    r.switch:SetHeight(20)
+    r.switch:Layout()
+    for _, b in ipairs(r.switch.order) do
+        b:RegisterForClicks("LeftButtonUp", "RightButtonUp")
+        b:SetScript("OnClick", function(self, button)
+            local sw = r.switch
+            if button == "RightButton" then
+                UI.SetPlanChoice(sw.item, nil)
+            elseif self.key ~= sw.current then
+                UI.SetPlanChoice(sw.item, self.key)
+            end
+        end)
+        b:SetScript("OnEnter", function(self)
+            if not GameTooltip then return end
+            GameTooltip:SetOwner(self, "ANCHOR_RIGHT")
+            GameTooltip:SetText(L.PLAN_SWITCH_TIP:format(r.switch.default == "craft" and L.CALC_CRAFT or L.CALC_BUY))
+            GameTooltip:Show()
+        end)
+        b:SetScript("OnLeave", HideTooltip)
+    end
+    r.mark = r:CreateFontString(nil, "OVERLAY", "GameFontNormalSmall")
+    r.mark:SetText("*")
+    r.mark:SetTextColor(Hex(UI.COLORS.gold))
     return r
 end
 
@@ -157,6 +186,10 @@ local function TakeRow(y, width, depth, compact)
         Place(r.bankCell, r, lay.bankX)
         Place(r.crafter, r, lay.crafterX)
     end
+    Place(r.switch, r, lay.switchX)
+    Place(r.mark, r, lay.markX + 2)
+    r.switch:Hide()
+    r.mark:Hide()
     r.arrow:Hide()
     r.slot:Show()
     r.name:SetText("")
@@ -289,6 +322,15 @@ local function RenderItem(plan, node, depth, path, y, width, compact, pending, s
             r.crafter:Show()
         end
     end
+    if n.switchable and not n.cycle then
+        entry.switch, entry.mode = true, n.mode
+        local sw = r.switch
+        sw.item, sw.default = node.item, n.default
+        sw.current = n.kind == "craft" and "craft" or "buy"
+        sw:SetSelected(sw.current)
+        sw:Show()
+        r.mark:SetShown(n.mode ~= nil)
+    end
     Add(entry)
     return y + ROW_H, entry
 end
@@ -333,6 +375,13 @@ function UI.RenderPlanView(plan, y, width, pending)
         if expanded then Children(tree, 1, path) end
     end
     return y
+end
+
+-- Save an item's craft / buy choice in every plan (nil: back to the default), then redraw.
+function UI.SetPlanChoice(itemID, mode)
+    if not itemID then return end
+    ns.SetCraftMode(itemID, mode)
+    UI.RefreshCalculator()
 end
 
 -- Header columns -----------------------------------------------------------------------------------------
