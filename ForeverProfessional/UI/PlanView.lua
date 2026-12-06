@@ -425,7 +425,12 @@ function UI.RenderPlanView(plan, y, width, pending)
         local expanded = Expanded(states, path, true)
         local entry = { kind = "root", spellID = tree.spellID, item = tree.item, path = path, expanded = expanded }
         y = (source.RenderRoot or function(_, ...) return RenderRoot(...) end)(i, root, y, width, entry)
-        if entry.widget and entry.widget.arrow then ShowArrow(entry.widget, path, expanded) end
+        local arrow = entry.widget and entry.widget.arrow
+        if arrow and tree.children and #tree.children > 0 then
+            ShowArrow(entry.widget, path, expanded)
+        elseif arrow then
+            arrow:Hide()   -- no reagents to show (its schematic can't be read)
+        end
         Add(entry)
         if expanded then Children(tree, 1, path) end
     end
@@ -460,15 +465,18 @@ function UI.CreatePlanHeader(calc)
 end
 
 -- Place the header row at `top` (its y in the panel) for the content width; the scroll area starts 8 px in.
-function UI.LayoutPlanHeader(calc, top, width)
+-- Hidden while the panel shows a message instead of a tree.
+function UI.LayoutPlanHeader(calc, top, width, hidden)
     calc.collapseAll:ClearAllPoints()
     calc.collapseAll:SetPoint("TOPLEFT", calc, "TOPLEFT", 8, top)
+    calc.collapseAll:SetShown(not hidden)
+    calc.expandAll:SetShown(not hidden)
     local compact = UI.PlanCompact(width)
     local lay = UI.PlanRowLayout(width, 0, compact)
     local x = { need = lay.needX, bags = lay.bagsX, bank = lay.bankX, have = lay.haveX, plan = lay.planX }
     for key, fs in pairs(calc.columns) do
         fs:ClearAllPoints()
-        if x[key] then
+        if x[key] and not hidden then
             fs:SetPoint("LEFT", calc, "TOPLEFT", 8 + x[key], top - 12)
             fs:Show()
         else

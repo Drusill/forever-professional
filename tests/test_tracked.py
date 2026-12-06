@@ -657,6 +657,28 @@ class TrackedPanelTest(UIBase):
         self.assertEqual(lua_list(self.c.rendered), [])
         self.assertEqual(self.c.footer.text, "")
 
+    def test_empty_hides_headings_and_expand_buttons(self):
+        track(self.a, 3932)
+        self.open()
+        self.assertTrue(self.c.expandAll.shown)
+        self.ns.UntrackRecipe(3932)
+        self.assertFalse(self.c.expandAll.shown)
+        self.assertFalse(self.c.collapseAll.shown)
+        self.assertFalse(any(fs.shown for fs in self.c.columns.values()))
+        track(self.a, 3932)
+        self.assertTrue(self.c.expandAll.shown)
+        self.assertTrue(self.c.columns.need.shown)
+
+    def test_no_arrow_without_readable_reagents(self):
+        track(self.a, 3932)
+        self.open()
+        self.assertTrue(self.row(3932).widget.arrow.shown)
+        self.a.run("mock.onlySchematics = true; mock.schematics = {}")
+        self.ns.Model.schematics[3932] = None
+        self.ns.MarkTrackedDirty()
+        self.UI.RefreshCalculator()
+        self.assertFalse(self.row(3932).widget.arrow.shown)
+
     def test_empty_message_wraps_within_the_panel(self):
         track(self.a, 3932)
         self.open()

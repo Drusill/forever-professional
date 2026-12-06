@@ -137,12 +137,12 @@ function UI.RefreshCalculator()
 
     local width = UI.DetailContentWidth()
     calc.child:SetWidth(width)
-    UI.LayoutPlanHeader(calc, -(calc.top - 32), width)
     calc.rendered = {}
     local pending, y = {}, 0
     local message = source.Message and source.Message(plan)
     local blocked = message ~= nil or plan == nil
     calc.export:SetEnabled(not blocked)
+    UI.LayoutPlanHeader(calc, -(calc.top - 32), width, blocked)
     calc.message:SetShown(message ~= nil)
     if message then
         calc.message:SetWidth(width)
