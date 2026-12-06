@@ -1,5 +1,6 @@
 """Materials calculator: reagent reading, the reverse index and the material plan in Model.lua, the player's
 plan context in Characters.lua, and the calculator panel."""
+import math
 import sys
 import pathlib
 import unittest
@@ -738,6 +739,13 @@ class PlanViewTest(PanelBase):
         self.assertFalse(self.rows("root")[0].expanded)
         self.a.call(self.rows("root")[0].widget.arrow, "Click")
         self.assertTrue(self.items())
+
+    def test_arrows_match_the_recipe_list(self):
+        # Down (-pi/2) when expanded, right (0) when collapsed, like the recipe list's headers.
+        self.assertAlmostEqual(self.row("item", 4363).widget.arrow.icon.rotation, -math.pi / 2)
+        self.assertAlmostEqual(self.rows("root")[0].widget.arrow.icon.rotation, -math.pi / 2)
+        self.a.call(self.row("item", 4363).widget.arrow, "Click")
+        self.assertEqual(self.row("item", 4363).widget.arrow.icon.rotation, 0)
 
     def test_leaf_has_no_arrow(self):
         r = self.row("item", 2592)

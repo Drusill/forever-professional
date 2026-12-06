@@ -623,7 +623,7 @@ local function CreateToolbar(panel)
     -- The chevron at the far right hides the list (pointing left); the strip left behind shows it again.
     UI.listCollapseButton = UI.CreateIconButton(bar, CHEVRON, L.LIST_HIDE, function() UI.SetListCollapsed(true) end)
     UI.listCollapseButton:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
-    UI.listCollapseButton.icon:SetRotation(math.pi / 2)
+    UI.listCollapseButton.icon:SetRotation(math.pi)   -- the texture points right at 0: pi points left
     UI.filterButton = UI.CreateToggleButton(bar, L.FILTERS, function() UI.ToggleFilterMenu() end)
     UI.filterButton:SetPoint("RIGHT", UI.listCollapseButton, "LEFT", -4, 0)
     UI.filterMenu = CreateFilterMenu(UI.frame, UI.filterButton)
@@ -733,7 +733,7 @@ function UI.Create()
     UI.CreateList(listBody)
     UI.listExpandButton = UI.CreateIconButton(listPanel, CHEVRON, L.LIST_SHOW, function() UI.SetListCollapsed(false) end)
     UI.listExpandButton:SetPoint("TOP", listPanel, "TOP", 0, -6)
-    UI.listExpandButton.icon:SetRotation(-math.pi / 2)
+    UI.listExpandButton.icon:SetRotation(0)
     UI.ShowListParts()
 
     -- Right: detail pane (placed and sized by UI.Layout)
@@ -844,6 +844,7 @@ function UI.ShowListParts()
     if not (f and f.listPanel) then return end
     local collapsed = ns.Setting("listCollapsed") and true or false
     f.bar:SetShown(not collapsed)
+    f.bar.edge:SetShown(not collapsed)   -- drawn on the list panel, under the toolbar
     f.listBody:SetShown(not collapsed)
     UI.listExpandButton:SetShown(collapsed)
 end

@@ -287,7 +287,7 @@ end
 
 local function ShowArrow(r, path, expanded)
     r.arrow.path, r.arrow.expanded = path, expanded
-    r.arrow.icon:SetRotation(expanded and 0 or -math.pi / 2)
+    r.arrow.icon:SetRotation(expanded and -math.pi / 2 or 0)
     r.arrow:Show()
 end
 
