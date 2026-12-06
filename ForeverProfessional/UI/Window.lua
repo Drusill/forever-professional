@@ -831,7 +831,7 @@ function UI.Layout()
     if not (f and f.listPanel) then return end
     local listW = UI.ListWidth(UI.Width())
     f.listPanel:SetWidth(listW)
-    if UI.list then UI.list.child:SetWidth(listW - 34) end
+    if UI.list then UI.list.child:SetWidth(math.max(1, listW - 34)) end
     UI.PlaceDetailPanel()
     if UI.RelayoutList then UI.RelayoutList() end
     if UI.LayoutDetail then UI.LayoutDetail() end

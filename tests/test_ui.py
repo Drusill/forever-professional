@@ -396,6 +396,12 @@ class ListCollapseTest(unittest.TestCase):
         self.assertFalse(self.UI.listExpandButton.shown)
         self.assertEqual(self.UI.ListWidth(900), 380)
 
+    def test_hidden_list_keeps_a_positive_width(self):
+        self.UI.SetListCollapsed(True)
+        self.assertGreater(self.UI.list.child.width, 0)
+        self.setUp("ForeverProfessionalDB = { listCollapsed = true }; " + LEARNED)
+        self.assertGreater(self.UI.list.child.width, 0)
+
     def test_chevrons_point_the_way_they_move(self):
         # The texture points right at rotation 0 (as the list's collapsed headers); pi turns it to the left.
         self.assertAlmostEqual(self.UI.listCollapseButton.icon.rotation, math.pi)
