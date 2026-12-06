@@ -365,14 +365,17 @@ class FilterMenuTest(unittest.TestCase):
 
         self.assertEqual(self.UI.BAR_H, 62)
         self.assertEqual(bar.height, 50)
-        # Row 1: the search box from the left edge to the Filters button, which ends at the right edge.
+        # Row 1: the search box from the left edge to the Filters button, then the chevron that hides the list
+        # at the right edge.
         search = self.a.g.ForeverProfessionalSearchBox
         self.assertTrue(same(point(search, "TOPLEFT")[2], bar))
         right = point(search, "RIGHT")
         self.assertTrue(same(right[2], self.button))
         self.assertEqual(right[3], "LEFT")
-        top_right = point(self.button, "TOPRIGHT")
-        self.assertTrue(same(top_right[2], bar))
+        filters_right = point(self.button, "RIGHT")
+        self.assertTrue(same(filters_right[2], self.UI.listCollapseButton))
+        self.assertEqual(filters_right[3], "LEFT")
+        self.assertTrue(same(point(self.UI.listCollapseButton, "TOPRIGHT")[2], bar))
         # Row 2: All / Learned / Missing on the left, the chevrons on the right.
         bottom_left = point(self.UI.filterControl, "BOTTOMLEFT")
         self.assertTrue(same(bottom_left[2], bar))

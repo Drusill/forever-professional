@@ -236,17 +236,6 @@ class ExportPanelTest(PanelBase):
         self.assertEqual(self.c.message.text, self.L.TRACKED_EMPTY)
         self.assertFalse(self.c.export.IsEnabled(self.c.export))
 
-    def test_reset_left_of_export(self):
-        self.ns.SetCraftMode(2840, "buy")
-        self.UI.RefreshCalculator()
-        self.assertTrue(self.c.reset.shown)
-        point, rel, rel_point = self.c.reset.GetPoint(self.c.reset)[:3]
-        self.assertEqual((point, rel_point), ("RIGHT", "LEFT"))
-        same = self.a.lua.eval("rawequal")
-        self.assertTrue(same(rel, self.c.export))
-        self.UI.OpenTracked()
-        self.assertTrue(same(self.c.reset.GetPoint(self.c.reset)[1], self.c.export))
-
     def test_slash_export(self):
         track(self.a, 3932)
         self.a.slash("export")

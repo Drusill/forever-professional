@@ -135,6 +135,71 @@ class OptionsTest(unittest.TestCase):
             used = r.indent + 24 + self.a.call(r.label, "GetStringWidth")
             self.assertLessEqual(used, w.width - 2 * w.pad, key)
 
+    def test_forget_choices_needs_two_clicks(self):
+        self.a.ns.SetCraftMode(2840, "buy")
+        self.open()
+        b = self.UI.options.forget
+        L = self.a.ns.L
+        self.assertEqual(b.label.text, L.OPTIONS_FORGET_CHOICES)
+        self.assertFalse(b.disabled)
+        self.a.call(b, "Click")
+        self.assertEqual(b.label.text, L.OPTIONS_FORGET_CONFIRM)
+        self.assertEqual(self.a.ns.db.craftModes[2840], "buy")
+        self.a.call(b, "Click")
+        self.assertIsNone(self.a.ns.db.craftModes[2840])
+        self.assertEqual(b.label.text, L.OPTIONS_FORGET_CHOICES)
+        self.assertTrue(b.disabled)
+
+    def test_forget_confirm_times_out(self):
+        self.a.ns.SetCraftMode(2840, "buy")
+        self.open()
+        b = self.UI.options.forget
+        self.a.call(b, "Click")
+        self.a.run("flush()")   # runs the C_Timer.After callbacks
+        self.assertEqual(b.label.text, self.a.ns.L.OPTIONS_FORGET_CHOICES)
+        self.a.call(b, "Click")   # armed again, not forgotten
+        self.assertEqual(self.a.ns.db.craftModes[2840], "buy")
+
+    def test_forget_disabled_without_choices(self):
+        self.open()
+        self.assertTrue(self.UI.options.forget.disabled)
+        self.a.ns.SetCraftMode(2840, "buy")
+        self.UI.RefreshOptions()
+        self.assertFalse(self.UI.options.forget.disabled)
+
+    def test_forget_follows_choice_while_open(self):
+        self.open()
+        self.assertTrue(self.UI.options.forget.disabled)
+        self.UI.SetPlanChoice(2840, "buy")
+        self.assertFalse(self.UI.options.forget.disabled)
+
+    def test_disabled_looks_disabled(self):
+        self.open()
+        b = self.UI.options.forget
+        color = lambda: tuple(lua_list(b.label.color))
+        disabled = color()
+        self.a.ns.SetCraftMode(2840, "buy")
+        self.UI.RefreshOptions()
+        self.assertNotEqual(color(), disabled)
+        self.assertEqual(disabled, tuple(self.UI.HexColor(self.UI.COLORS.dim)))
+
+    def test_forget_redraws_open_panel(self):
+        self.a.ns.SetCraftMode(2840, "buy")
+        self.a.slash("")
+        self.a.ns.UI.OpenTracked()
+        renders = self.UI.calc.renders
+        self.open()
+        self.a.call(self.UI.options.forget, "Click")
+        self.a.call(self.UI.options.forget, "Click")
+        self.assertGreater(self.UI.calc.renders, renders)
+
+    def test_forget_fits(self):
+        w = self.open()
+        b = self.UI.options.forget
+        self.a.call(b, "Click")   # the longer label
+        self.assertLessEqual(b.width, w.width - 2 * w.pad)
+        self.assertLessEqual(w.contentBottom, w.height)
+
     def test_help_lists_options(self):
         self.a.slash("help")
         self.assertIn("/fp options", self.a.printed()[-1])

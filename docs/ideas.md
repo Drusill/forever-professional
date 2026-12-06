@@ -16,8 +16,10 @@ Tracked as GitHub issues, in priority order. Start at the pinned roadmap issue #
 4. #6 "Used in" reagent tooltip (shares reagent reading with #3)
 5. #7 In-game data harvest, vendors, drops and trainers (replaces the "harvest vendor data" idea)
 6. #22 Export a material plan: text and Auctionator shopping list (one Export button on the plan panel covers a calculated recipe, a tracked recipe and all tracked)
-7. #17 Trainer locations and waypoints (player feedback; #7's trainer harvest can confirm its data)
-8. #12 Localization: UI strings, category and profession names (replaces the "translate the addon UI" idea; the spike read the full localized category tree in game for Blacksmithing, Tailoring, Cooking and Enchanting)
+7. #24 Plan view: one tree with Need / Bags / Bank columns, replacing the plan panel's Recipes, Shopping, Steps and Tree tabs (player feedback: the tabs were confusing)
+8. #25 Alts' stock in the plan view, from Syndicator (Baganator's storage layer; needs #24)
+9. #17 Trainer locations and waypoints (player feedback; #7's trainer harvest can confirm its data)
+10. #12 Localization: UI strings, category and profession names (replaces the "translate the addon UI" idea; the spike read the full localized category tree in game for Blacksmithing, Tailoring, Cooking and Enchanting)
 
 ## Open questions
 

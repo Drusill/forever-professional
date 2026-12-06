@@ -908,12 +908,14 @@ end
 -- M.PlanMaterials(roots, ctx) turns recipes and craft counts into totals across crafted intermediates.
 --   roots = { {spellID, line, crafts}... }
 --   ctx   = { reagents = fn(spellID) -> {{item, count}...}|nil, have = fn(itemID) -> n (optional),
+--             bags = fn(itemID) -> n (optional, the bags' part of have; the rest is the bank),
 --             knownBy = fn(line, spellID) -> {me, alts = {key...}}, mode = fn(itemID) -> "craft"|"buy"|nil }
 -- Pass 1 decides each item once, depth first: raw (nothing creates it), craft (with which recipe) or buy.
 -- A maker is usable when its reagents can be read and none of them is on the current path (the items being
 -- crafted above it, and the root's output), so no item is ever crafted inside its own subtree. Crafting is
--- the default when someone knows a usable maker; ctx.mode overrides it. Makers rank: known by me, by an alt,
--- lowest learn skill, spell ID.
+-- the default (kept in node.default) when someone knows a usable maker; ctx.mode overrides it. Makers
+-- rank: known by me, by an alt, lowest learn skill, spell ID. An item that would need itself is bought
+-- whatever ctx.mode says; its node.mode still shows the choice saved for other plans.
 -- Then every item gets a level, its longest distance from a root, so it sits deeper than all its users.
 -- Pass 2 sums needs level by level, subtracts what's in the bags once per item and rounds to whole crafts
 -- on the total.
@@ -981,6 +983,7 @@ function M.PlanMaterials(roots, ctx)
         items[itemID] = node
         if onPath[itemID] then   -- a root's own output among its reagents
             node.kind, node.cycle, node.switchable = "buy", true, false
+            node.mode = Mode(itemID)
             return
         end
         if not M.RecipesCreating(itemID) then
@@ -992,7 +995,8 @@ function M.PlanMaterials(roots, ctx)
         local usable, cycled = Makers(itemID)
         local best = usable[1]
         node.known = best and best.known or NOBODY
-        local want = node.mode or ((best and KnownRank(best.known) < 3) and "craft" or "buy")
+        node.default = (best and KnownRank(best.known) < 3) and "craft" or "buy"
+        local want = node.mode or node.default
         if want == "craft" and best then
             node.kind, node.spellID, node.line = "craft", best.spellID, best.line
             node.yield, node.reagents = M.Yield(best.rec), best.reagents
@@ -1061,6 +1065,8 @@ function M.PlanMaterials(roots, ctx)
     for _, id in ipairs(order) do
         local n = items[id]
         n.have = (ctx.have and ctx.have(id)) or 0
+        n.bags = ctx.bags and math.min(ctx.bags(id) or 0, n.have) or n.have
+        n.bank = n.have - n.bags
         n.net = math.max(0, n.need - n.have)
         if n.kind == "craft" then
             n.crafts = math.ceil(n.net / n.yield)
@@ -1108,8 +1114,19 @@ function M.PlanMaterials(roots, ctx)
     return plan
 end
 
+-- What happens to a plan item: "craft" or "buy" with how many, or "covered" (inventory has all it needs).
+function M.PlanVerdict(n)
+    if n.kind == "craft" then
+        if (n.crafts or 0) > 0 then return "craft", n.crafts end
+    elseif (n.buy or 0) > 0 then
+        return "buy", n.buy
+    end
+    return "covered", 0
+end
+
 -- The reagent tree for display: per root, each branch's own amounts before inventory. Stops after
--- M.PLAN_TREE_MAX nodes, ending the list where it stopped with { more = true }.
+-- M.PLAN_TREE_MAX nodes, ending the list where it stopped with { more = true }; every root after that
+-- gets the same marker, so no root looks as if it needed nothing.
 M.PLAN_TREE_MAX = 400
 
 function M.PlanTree(plan)
@@ -1137,6 +1154,7 @@ function M.PlanTree(plan)
     local trees = {}
     for i, root in ipairs(plan.roots) do
         count = count + 1
+        capped = false
         trees[i] = { item = root.item, spellID = root.spellID, count = root.crafts,
             children = Children(root.reagents, root.crafts) }
     end

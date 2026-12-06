@@ -1,29 +1,32 @@
 -- ForeverProfessional. Licensed under the GNU GPL v3 or later.
--- Tracked recipes: a plan source for the calculator panel (UI/Calculator.lua) with the tracked recipes and
--- their combined shopping list, craft steps and reagent tree, plus the "Tracked n" button in the window
--- header. The list and its plan live in Characters.lua; this file only draws.
+-- Tracked recipes: a plan source for the calculator panel (UI/Calculator.lua): the plan view
+-- (UI/PlanView.lua) draws their combined plan as one tree with a row per tracked recipe as its roots, drawn
+-- here. Plus the "Tracked n" button in the window header. The list and its plan live in Characters.lua;
+-- this file only draws.
 local _, ns = ...
 local L = ns.L
 local M = ns.Model
 local UI = ns.UI
 
 local ROW_H, ROW_SLOT = 26, 20
-local PAD, QTY_W, CRAFTER_W, UNTRACK_W = 6, 44, 60, 16
+local PAD, QTY_W, CRAFTER_W, UNTRACK_W = 4, 44, 60, 16
 local ICON = "Interface\\Icons\\INV_Misc_Note_01"
 local UNTRACK_ICON = "Interface\\Buttons\\UI-GroupLoot-Pass-Up"
 
--- Column positions of a Recipes row; columns line up whether or not a row shows the Crafts | Items switch.
+-- Column positions of a tracked recipe's row: the expand arrow, then icon and name; columns line up whether
+-- or not a row shows the Crafts | Items switch.
 function UI.TrackedRowLayout(width, unitW)
     local untrackX = width - UNTRACK_W
     local crafterX = untrackX - PAD - CRAFTER_W
     local unitX = crafterX - PAD - (unitW or 0)
     local qtyX = unitX - PAD - QTY_W
-    local nameX = ROW_SLOT + PAD
-    return { nameX = nameX, nameW = qtyX - PAD - nameX, qtyX = qtyX, unitX = unitX, crafterX = crafterX,
-             untrackX = untrackX }
+    local slotX = UI.PLAN_ARROW_W
+    local nameX = slotX + ROW_SLOT + PAD
+    return { slotX = slotX, nameX = nameX, nameW = qtyX - PAD - nameX, qtyX = qtyX, unitX = unitX,
+             crafterX = crafterX, untrackX = untrackX }
 end
 
--- Recipes rows ------------------------------------------------------------------------------------------
+-- Root rows ------------------------------------------------------------------------------------------
 
 local rows = {}
 
@@ -40,8 +43,10 @@ end
 local function CreateRow()
     local r = CreateFrame("Frame", nil, UI.calc.child)
     r:SetHeight(ROW_H)
+    r.arrow = UI.CreatePlanArrow(r)
+    r.arrow:SetPoint("LEFT", r, "LEFT", 0, 0)
     r.slot = UI.CreateSlot(r, ROW_SLOT)
-    r.slot:SetPoint("LEFT", r, "LEFT", 0, 0)
+    r.slot:SetPoint("LEFT", r, "LEFT", UI.PLAN_ARROW_W, 0)
     r.slot:EnableMouse(false)   -- no item to show; clicks on the icon reach the name button under it
     -- Icon and name open the recipe: one button over both, highlighted on hover like the recipe list's rows.
     r.nameButton = CreateFrame("Button", nil, r)
@@ -75,8 +80,8 @@ local function PlaceRow(r, y, width)
     r:SetWidth(width)
     local lay = UI.TrackedRowLayout(width, r.unit:GetWidth())
     r.nameButton:ClearAllPoints()
-    r.nameButton:SetPoint("LEFT", r, "LEFT", 0, 0)
-    r.nameButton:SetWidth(lay.nameX + lay.nameW)
+    r.nameButton:SetPoint("LEFT", r, "LEFT", lay.slotX, 0)
+    r.nameButton:SetWidth(lay.nameX - lay.slotX + lay.nameW)
     r.qty:ClearAllPoints()
     r.qty:SetPoint("LEFT", r, "LEFT", lay.qtyX, 0)
     r.unit:ClearAllPoints()
@@ -87,54 +92,41 @@ local function PlaceRow(r, y, width)
     r.untrack:SetPoint("LEFT", r, "LEFT", lay.untrackX, 0)
 end
 
--- One row per tracked recipe: icon and name (opens it), quantity, Crafts | Items, who crafts it, untrack.
-local function RenderRecipes(plan, y, width)
-    for i, e in ipairs(ns.TrackedList()) do
-        local r = rows[i]
-        if not r then
-            r = CreateRow()
-            rows[i] = r
-        end
-        local rec = ns.Data.Recipes[e.line][e.spellID]
-        r.spellID, r.line, r.quantity = e.spellID, e.line, e.quantity
-        PlaceRow(r, y, width)
-        r:Show()
-        r.slot:SetItem(nil)
-        r.slot.icon:SetTexture(M.RecipeIcon(e.spellID, rec))
-        r.name:SetText(M.RecipeDisplayName(e.spellID))
-        if r.qty:GetText() ~= tostring(e.quantity) then r.qty:SetText(tostring(e.quantity)) end
-        r.unit:SetShown(M.MakesSeveral(rec))
-        r.unit:SetSelected(e.unit)
-        local root = plan.roots[i]   -- the plan's roots follow the list's order
-        local crafter = UI.CrafterLabel(root and root.known)
-        r.crafter:SetText(crafter)
-        local rendered = UI.calc.rendered
-        rendered[#rendered + 1] = { kind = "tracked", spellID = e.spellID, quantity = e.quantity, unit = e.unit,
-            crafter = crafter, widget = r }
-        y = y + ROW_H
+-- The row of the i-th tracked recipe (the plan's roots follow the list's order): icon and name (opens it),
+-- quantity, Crafts | Items, who crafts it, untrack. The plan view adds its arrow and the tree under it.
+local function RenderRoot(i, root, y, width, entry)
+    local e = ns.TrackedList()[i]
+    local r = rows[i]
+    if not r then
+        r = CreateRow()
+        rows[i] = r
     end
-    return y
+    local rec = ns.Data.Recipes[e.line][e.spellID]
+    r.spellID, r.line, r.quantity = e.spellID, e.line, e.quantity
+    PlaceRow(r, y, width)
+    r:Show()
+    r.slot:SetItem(nil)
+    r.slot.icon:SetTexture(M.RecipeIcon(e.spellID, rec))
+    r.name:SetText(M.RecipeDisplayName(e.spellID))
+    if r.qty:GetText() ~= tostring(e.quantity) then r.qty:SetText(tostring(e.quantity)) end
+    r.unit:SetShown(M.MakesSeveral(rec))
+    r.unit:SetSelected(e.unit)
+    local crafter = UI.CrafterLabel(root and root.known)
+    r.crafter:SetText(crafter)
+    entry.kind, entry.quantity, entry.unit, entry.crafter, entry.widget = "tracked", e.quantity, e.unit, crafter, r
+    return y + ROW_H
 end
 
 -- The tracked source ---------------------------------------------------------------------------------------
 
 local source = {
-    kind = "tracked", title = L.TRACKED_TITLE, icon = ICON, showQuantity = false,
-    tabs = {
-        { key = "recipes", label = L.TRACKED_RECIPES },
-        { key = "shopping", label = L.CALC_SHOPPING },
-        { key = "steps", label = L.CALC_STEPS },
-        { key = "tree", label = L.CALC_TREE },
-    },
-    Plan = function()
-        local plan = ns.TrackedPlan()
-        return plan
-    end,
-    Counts = function() return { recipes = #ns.TrackedList() } end,
+    kind = "tracked", key = "tracked", title = L.TRACKED_TITLE, icon = ICON, showQuantity = false,
+    Plan = function() return (ns.TrackedPlan()) end,
+    Shares = function() return select(2, ns.TrackedPlan()) end,
     Message = function(plan)
         if not plan then return L.TRACKED_EMPTY end
     end,
-    render = { recipes = RenderRecipes },
+    RenderRoot = RenderRoot,
     Export = function() return UI.TrackedExportHeader(), L.EXPORT_LIST_TRACKED end,
 }
 

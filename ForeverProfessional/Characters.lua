@@ -185,13 +185,17 @@ end
 -- Materials calculator --------------------------------------------------------------------------
 
 -- Live context for Model.PlanMaterials. "Me" is always the logged-in character, whichever character the
--- window shows: inventory comes from its bags and bank (C_Item.GetItemCount counts the bank away from it).
+-- window shows: inventory comes from its bags and bank (C_Item.GetItemCount counts the bank away from it);
+-- bags alone is the count without the bank.
 function ns.PlanContext()
     local me = ns.CharKey()
     return {
         reagents = ns.Model.Reagents,
         have = function(itemID)
             return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID, true)) or 0
+        end,
+        bags = function(itemID)
+            return (C_Item and C_Item.GetItemCount and C_Item.GetItemCount(itemID)) or 0
         end,
         knownBy = function(line, spellID)
             local out = { me = false, alts = {} }
