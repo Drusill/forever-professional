@@ -657,6 +657,16 @@ class TrackedPanelTest(UIBase):
         self.assertEqual(lua_list(self.c.rendered), [])
         self.assertEqual(self.c.footer.text, "")
 
+    def test_empty_message_wraps_within_the_panel(self):
+        track(self.a, 3932)
+        self.open()
+        self.ns.UntrackRecipe(3932)
+        msg, width = self.c.message, self.c.child.width
+        self.assertTrue(msg.wordWrap)
+        self.assertEqual(msg.width, width)
+        lines = -(-len(self.L.TRACKED_EMPTY) * 6 // width)
+        self.assertGreaterEqual(self.c.child.height, 4 + 14 * lines)
+
     def test_row_click_selects_recipe(self):
         track(self.a, 2659)
         self.open()

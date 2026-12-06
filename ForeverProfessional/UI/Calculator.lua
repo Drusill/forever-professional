@@ -145,8 +145,9 @@ function UI.RefreshCalculator()
     calc.export:SetEnabled(not blocked)
     calc.message:SetShown(message ~= nil)
     if message then
+        calc.message:SetWidth(width)
         calc.message:SetText(message)
-        y = 24
+        y = 4 + math.ceil(calc.message:GetStringHeight()) + 6
     end
     for _, hideAll in ipairs(pools) do hideAll() end
     if not blocked then y = UI.RenderPlanView(plan, y, width, pending) end
@@ -309,6 +310,7 @@ function UI.CreateCalculator(parent)
     calc.message = child:CreateFontString(nil, "OVERLAY", "GameFontDisable")
     calc.message:SetPoint("TOPLEFT", 0, -4)
     calc.message:SetJustifyH("LEFT")
+    calc.message:SetWordWrap(true)
     calc:Hide()
 end
 
