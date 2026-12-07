@@ -24,6 +24,21 @@ local alchemy = ns.Data.Professions[171]
 alchemy.recipes, alchemy.new = alchemy.recipes + 1, alchemy.new + 1
 """
 
+# Trainer cards (#17): tests inject these with Addon.inject, so they don't follow the real overrides.
+# Alchemy recipe 2329 is a 50-copper trainer recipe; 900005 stands in an instance with no known entrance.
+# No other Alchemy recipe has trainers, so the only trainers known for Alchemy are these three.
+TRAINER_FIXTURES = """
+local ns = ...
+for _, r in pairs(ns.Data.Recipes[171]) do r.trainers = nil end
+ns.Data.NPCs[900001] = { name = "Horde Smith", sub = "Blacksmith", faction = "H", map = 1454, x = 82.4, y = 23 }
+ns.Data.NPCs[900002] = { name = "Ally Smith", faction = "A", map = 1455, x = 52.6, y = 41.5 }
+ns.Data.NPCs[900003] = { name = "Neutral Smith", sub = "Master Blacksmith", faction = "AH", map = 1434, x = 29, y = 75.6 }
+ns.Data.NPCs[900004] = { name = "Dungeon Smith", sub = "Master Enchanter", faction = "AH", instance = 70 }
+ns.Data.NPCs[900005] = { name = "Deep Smith", instance = 4242 }
+ns.Data.Instances = { [70] = { map = 1418, x = 44.6, y = 12.1 } }
+ns.Data.Recipes[171][2329].trainers = { 900001, 900002, 900003 }
+"""
+
 _SUFFIX = re.compile(r"\s*\[[^\]]*\]")
 
 
@@ -81,6 +96,10 @@ class Addon:
             chunk = loader(path.read_text(encoding="utf-8"), "@" + str(path.relative_to(ADDON_DIR)))
             chunk(ADDON_NAME, self.ns)
         self._run = self.lua.eval("function(code) return assert(loadstring(code))() end")
+
+    def inject(self, src):
+        """Run a Lua chunk with the addon namespace as `...` (test data on top of the baked data)."""
+        self.lua.eval("function(src, ns) return assert(loadstring(src, '@inject'))(ns) end")(src, self.ns)
 
     def run(self, code):
         if not hasattr(self, "_run"):

@@ -6,7 +6,7 @@
 -- ns.db.harvested = {
 --     vendors  = { [npcID] = { [itemID] = day } },   recipe items this NPC sells and isn't baked for
 --     drops    = { [npcID] = { [itemID] = day } },   recipe items this NPC dropped and isn't baked for
---     trainers = { [npcID] = { [spellID] = day } },  catalog recipes this trainer teaches
+--     trainers = { [npcID] = { [spellID] = day } },  catalog recipes this trainer teaches and isn't baked for
 --     npcs     = { [npcID] = { name, map, x, y, day } },  NPCs missing from ns.Data.NPCs
 -- }
 -- day is "YYYY-MM-DD", the first sighting. Each pair is stored once.
@@ -33,11 +33,20 @@ function Harvest.Saved()
     return h
 end
 
-local function InCatalog(spellID)
+-- The catalog record of a recipe spell, or nil.
+local function CatalogRecipe(spellID)
     for _, recipes in pairs(ns.Data.Recipes or {}) do
-        if recipes[spellID] then return true end
+        if recipes[spellID] then return recipes[spellID] end
     end
-    return false
+    return nil
+end
+
+local function InCatalog(spellID) return CatalogRecipe(spellID) ~= nil end
+
+-- True when the baked data already lists this NPC among the recipe's trainers.
+function Harvest.TrainerCovered(spellID, npcID)
+    local rec = CatalogRecipe(spellID)
+    return rec ~= nil and Has(rec.trainers, npcID)
 end
 
 local function DropsHave(rec, npcID)
@@ -77,7 +86,7 @@ function Harvest.Prune()
     end
     for npc, spells in pairs(h.trainers) do
         for spell in pairs(spells) do
-            if not InCatalog(spell) then spells[spell] = nil end
+            if not InCatalog(spell) or Harvest.TrainerCovered(spell, npc) then spells[spell] = nil end
         end
         if next(spells) == nil then h.trainers[npc] = nil end
     end
@@ -151,7 +160,10 @@ end
 function Harvest.RecordTrainer(npcID, name, spellIDs)
     local n = 0
     for _, spell in ipairs(spellIDs) do
-        if InCatalog(spell) and Record("trainers", npcID, spell, name, "trainer") then n = n + 1 end
+        if InCatalog(spell) and not Harvest.TrainerCovered(spell, npcID)
+            and Record("trainers", npcID, spell, name, "trainer") then
+            n = n + 1
+        end
     end
     return n
 end

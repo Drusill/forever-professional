@@ -525,6 +525,87 @@ local function PickQuest(qids, faction)
     return M.QuestName(qids[1]) .. (side and (M.SEP .. side) or "")
 end
 
+-- Capital cities' maps (as tools/fpdata/foreverdb.py's CAPITAL_MAPS): their trainers are listed first,
+-- since that's where players train.
+local CAPITAL_MAPS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+
+-- The trainers of a recipe that a character of `faction` can use: capital cities first, then by zone
+-- name, then name; an NPC whose zone isn't known comes last. Each NPC once.
+function M.Trainers(rec, faction)
+    local out, keys = {}, {}
+    for _, id in ipairs(rec.trainers or {}) do
+        if not keys[id] and M.Usable(id, faction) then
+            local npc = ns.Data.NPCs and ns.Data.NPCs[id]
+            keys[id] = { capital = npc and CAPITAL_MAPS[npc.map] or false, zone = M.ZoneName(npc), name = M.NPCName(id) }
+            out[#out + 1] = id
+        end
+    end
+    table.sort(out, function(a, b)
+        local ka, kb = keys[a], keys[b]
+        if ka.capital ~= kb.capital then return ka.capital end
+        if (ka.zone == nil) ~= (kb.zone == nil) then return kb.zone == nil end
+        if ka.zone ~= kb.zone then return ka.zone < kb.zone end
+        if ka.name ~= kb.name then return ka.name < kb.name end
+        return a < b
+    end)
+    return out
+end
+
+-- The recipe's only trainer usable by `faction`, or nil when there are none or several. Cheap enough
+-- for every row: no zone lookups, no sorting.
+local function OnlyTrainer(rec, faction)
+    local only
+    for _, id in ipairs(rec.trainers or {}) do
+        if id ~= only and M.Usable(id, faction) then
+            if only then return nil end
+            only = id
+        end
+    end
+    return only
+end
+
+local lineOf  -- [rec] = skill line, built on first use (the baked recipes don't move after load)
+
+local function LineOf(rec)
+    if not lineOf then
+        lineOf = setmetatable({}, { __mode = "k" })
+        for line, recipes in pairs(ns.Data.Recipes or {}) do
+            for _, r in pairs(recipes) do lineOf[r] = line end
+        end
+    end
+    return lineOf[rec]
+end
+
+-- A trainer list that goes past this learn level is a full city trainer's (Expert or higher): its not
+-- teaching a recipe above its range still says the recipe comes from somewhere special. Journeyman
+-- lists stop around 50.
+local EXPERT_LIST = 125
+
+-- Is `only`, the one trainer of the recipe `faction` can use, really the one to visit? Only when the
+-- data knows another trainer of the profession that `faction` can use, whose list covers the recipe's
+-- level: it starts at or below it, and reaches it or goes past EXPERT_LIST. Trainer lists are complete
+-- (harvested or checked by hand), so that trainer doesn't teach it. A Journeyman's list proves nothing
+-- about a level-200 recipe, nor a Weaponsmith's (210-235) about a level-15 one. Otherwise the data may
+-- just be missing the nearer trainers (the Linen recipes once named only Meilosh, in Felwood).
+local function OnlyIsEvident(rec, only, faction)
+    local line = LineOf(rec)
+    local lo, hi = {}, {}  -- learn range of each other usable trainer's list
+    for _, r in pairs(line and ns.Data.Recipes[line] or {}) do
+        local learn = r.learn or 0
+        for _, id in ipairs(r.trainers or {}) do
+            if id ~= only and M.Usable(id, faction) then
+                lo[id] = math.min(lo[id] or learn, learn)
+                hi[id] = math.max(hi[id] or learn, learn)
+            end
+        end
+    end
+    local learn = rec.learn or 0
+    for id, low in pairs(lo) do
+        if low <= learn and (learn <= hi[id] or hi[id] >= EXPERT_LIST) then return true end
+    end
+    return false
+end
+
 local function ContainerName(itemID)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
     return name or L.A_CONTAINER
@@ -536,6 +617,9 @@ local function PrimaryText(rec, t, faction)
     if t == "crafted" then return L.SRC_CRAFTED end
     if t == "worldObject" then return L.SRC_WORLDOBJECT end
     if t == "trainer" then
+        -- One trainer to visit: name it, so single-trainer recipes stand out in the list.
+        local only = OnlyTrainer(rec, faction)
+        if only and OnlyIsEvident(rec, only, faction) then return L.ROW_TRAINER:format(NPCWhere(only)) end
         return rec.trainer and L.ROW_TRAINER:format(M.Money(rec.trainer)) or L.SRC_TRAINER
     end
     if t == "vendor" then
@@ -579,9 +663,12 @@ end
 -- Source cards ---------------------------------------------------------------------------
 -- The detail pane's "Where to get it":
 --   { teach = {itemID...}, cards = {card...}, requirements = {string...}, notes = {string...} }
---   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean }
+--   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean,
+--            hint = boolean (a dimmed note, not a source) }
 -- Cards follow PRIMARY_ORDER (easiest first); vendors and quests list what `faction` can use first,
--- drops keep data order (best chance first).
+-- drops keep data order (best chance first). Trainers: only those `faction` can use, capitals first,
+-- then by zone; with none known, one plain "Trainer" card; with one that may not be the only one, a
+-- hint card after it.
 
 -- Join the non-empty arguments with M.SEP.
 local function JoinSep(...)
@@ -608,16 +695,23 @@ local function ZoneAt(rec)
     return zone and (zone .. Coords(rec)) or nil
 end
 
-local function NPCCard(kind, npcID, rate)
+-- A vendor, drop or trainer card. `lead` starts the detail line: a drop rate or a training cost.
+local function NPCCard(kind, npcID, lead)
     local npc = ns.Data.NPCs and ns.Data.NPCs[npcID]
     local name = M.NPCName(npcID)
     local title = (npc and npc.sub) and (name .. " <" .. npc.sub .. ">") or name
     -- The faction tag only means something for friendly NPCs; on a mob it says who it's friendly to.
     local tag = kind == "vendor" and npc and FACTION_TAG[npc.faction] or nil
+    local waypoint = Waypoint(npc, name)
+    if not waypoint and kind == "trainer" and npc and npc.instance then
+        -- A trainer inside a dungeon: the pin goes to the dungeon's entrance.
+        local entrance = ns.Data.Instances and ns.Data.Instances[npc.instance]
+        waypoint = Waypoint(entrance, L.ENTRANCE:format(M.ZoneName(npc) or L.DUNGEON))
+    end
     return {
         type = kind, title = title,
-        detail = JoinSep(rate, tag, ZoneAt(npc)),
-        waypoint = Waypoint(npc, name),
+        detail = JoinSep(lead, tag, ZoneAt(npc)),
+        waypoint = waypoint,
         instance = (npc and npc.instance and not npc.map) and true or false,
     }
 end
@@ -640,7 +734,18 @@ function M.SourceCards(rec, faction)
 
     if Has(src, "auto") then Add({ type = "auto", title = L.SRC_AUTO }) end
     if rec.trainer or Has(src, "trainer") then
-        Add({ type = "trainer", title = L.SRC_TRAINER, detail = rec.trainer and M.Money(rec.trainer) or nil })
+        -- One card per trainer the character can use; never name a trainer the data doesn't know.
+        local cost = rec.trainer and M.Money(rec.trainer) or nil
+        local trainers = M.Trainers(rec, faction)
+        for _, id in ipairs(trainers) do Add(NPCCard("trainer", id, cost)) end
+        if #trainers == 0 then
+            Add({ type = "trainer", title = L.SRC_TRAINER, detail = cost })
+        elseif #trainers == 1 and not OnlyIsEvident(rec, trainers[1], faction) then
+            -- The only trainer known may not be the only one: say so, dimmed (UI/Detail.lua).
+            local prof = ns.Data.Professions and ns.Data.Professions[LineOf(rec)]
+            Add({ type = "trainer", title = L.OTHER_TRAINERS, hint = true,
+                  detail = prof and L.OTHER_TRAINERS_HINT:format(prof.name) or nil })
+        end
     end
     for _, id in ipairs(UsableFirst(rec.vendors or {}, function(id) return M.Usable(id, faction) end)) do
         Add(NPCCard("vendor", id))

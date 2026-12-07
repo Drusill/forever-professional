@@ -19,10 +19,13 @@ def guid(npc, kind="Creature"):
 
 class HarvestCase(unittest.TestCase):
     setup = ""
+    inject = ""  # Lua run with the addon namespace as `...` after the data loads, before login
 
     def setUp(self):
         self.a = Addon(setup="mock.today = '%s'; mock.map = { id = 1444, x = 0.74687, y = 0.31121 }; %s"
                        % (TODAY, self.setup))
+        if self.inject:
+            self.a.inject(self.inject)
         self.a.login()
 
     def h(self):
@@ -208,6 +211,47 @@ class TrainerTest(HarvestCase):
         self.trainer([1252306])
         self.assertEqual(self.section("trainers"), {})
         self.assertEqual(self.a.mock.trainerTooltipCalls, 0)
+
+
+# The data links trainer 4596 to 1252306 (#17): that pair is no longer harvested.
+TRAINER_COVERED = "local ns = ...; ns.Data.Recipes[164][1252306].trainers = { 4596 }"
+
+
+class TrainerCoveredTest(HarvestCase):
+    inject = TRAINER_COVERED
+    trainer = TrainerTest.trainer
+
+    def test_skips_pairs_the_data_has(self):
+        self.trainer([1252306, 1263031])
+        self.assertEqual(self.section("trainers"), {4596: {1263031: TODAY}})
+
+    def test_trainer_covered(self):
+        covered = self.a.ns.Harvest.TrainerCovered
+        self.assertTrue(covered(1252306, 4596))
+        self.assertFalse(covered(1263031, 4596))   # no trainers listed for it
+        self.assertFalse(covered(1252306, 3355))   # another trainer
+        self.assertFalse(covered(99999999, 4596))  # not a catalog spell
+
+
+class TrainerPruneTest(HarvestCase):
+    inject = TRAINER_COVERED
+    setup = """ForeverProfessionalDB = { version = 2, harvested = {
+        trainers = { [4596] = { [1252306] = "2026-11-04", [1263031] = "2026-11-04" } },
+        npcs = { [4596] = { name = "Trainer", day = "2026-11-04" } },
+    } }"""
+
+    def test_prunes_pairs_the_data_has(self):
+        self.assertEqual(self.section("trainers"), {4596: {1263031: "2026-11-04"}})
+        self.assertEqual(list(self.h().npcs.keys()), [4596])
+
+
+class TrainerPruneAllTest(HarvestCase):
+    inject = "local ns = ...; ns.Data.Recipes[164][1252306].trainers = { 4596 }; ns.Data.Recipes[165][1263031].trainers = { 4596 }"
+    setup = TrainerPruneTest.setup
+
+    def test_trainer_and_its_npc_go(self):
+        self.assertEqual(self.section("trainers"), {})
+        self.assertEqual(list(self.h().npcs.keys()), [])
 
 
 class DebugTest(HarvestCase):

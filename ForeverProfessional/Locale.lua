@@ -113,6 +113,9 @@ L.GET_FROM = "Get %s from:"
 L.DUNGEON = "Dungeon"
 
 L.WAYPOINT = "Waypoint"
+L.OTHER_TRAINERS = "Other trainers"
+L.OTHER_TRAINERS_HINT = "Other %s trainers may teach it too"  -- %s: the profession
+L.ENTRANCE = "%s entrance"  -- waypoint name of a dungeon's entrance: "Uldaman entrance"
 L.WAYPOINT_SET = "Waypoint set: %s (%s %.1f, %.1f)."
 L.WAYPOINT_FAILED = "Can't set a waypoint on that map."
 
@@ -206,6 +209,8 @@ L.OPTIONS_USED_IN = "Reagents: \"Used in\" lines"
 L.OPTIONS_USED_IN_NAMES = "Hold Shift to list the recipes"
 L.OPTIONS_DATA = "Data"
 L.OPTIONS_HARVEST = "Record recipe sources the addon lacks"
+L.OPTIONS_DATA_NOTE = "Some sources aren't known yet, most of all which trainers teach each recipe. "
+    .. "Your notes can fill the gaps: see the addon page."
 L.OPTIONS_PLANS = "Plans"
 L.OPTIONS_FORGET_CHOICES = "Forget all craft / buy choices"
 L.OPTIONS_FORGET_CONFIRM = "Click again to forget them"

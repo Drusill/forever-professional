@@ -77,6 +77,26 @@ class OptionsTest(unittest.TestCase):
         self.a.run("fire('MERCHANT_SHOW')")
         self.assertIsNotNone(self.a.ns.db.harvested.vendors[3500])
 
+    def test_data_note_wraps_under_the_harvest_row(self):
+        w = self.open()
+        note = self.row("harvest").note
+        self.assertEqual(note.text, self.a.ns.L.OPTIONS_DATA_NOTE)
+        self.assertIn("trainers", note.text)
+        self.assertTrue(note.wordWrap)
+        self.assertLessEqual(note.width, w.width - 2 * w.pad)
+
+        def top(f):
+            return -next(p for p in lua_list(f.points) if p[1] == "TOPLEFT")[3]
+        harvest = self.row("harvest")
+        self.assertGreaterEqual(top(note), top(harvest) + harvest.height)
+        self.assertGreaterEqual(top(w.forget), top(note) + self.a.call(note, "GetStringHeight"))
+        self.assertLessEqual(w.contentBottom, w.height)
+
+    def test_data_note_stays_when_harvest_is_off(self):
+        w = self.open()
+        self.click("harvest")
+        self.assertTrue(self.row("harvest").note.shown)
+
     def test_minimap_row(self):
         self.open()
         btn = self.a.g.ForeverProfessionalMinimapButton

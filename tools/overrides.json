@@ -1,5 +1,5 @@
 {
-  "_readme": "Hand-verified fixes, applied last. Key recipes by spell ID. Any recipe field can be replaced: vendors, drops ([[npc, chance%]] or [[npc]]), quests, sources, learn, merchantFavor, reputation ({faction, standing}), side. Replacing a list freezes it; to add vendors or drops harvested in game, use \"addVendors\": [npc] and \"addDrops\": [[npc]] (or [[npc, chance%]]), which keep the baked ones and skip NPCs already listed (an NPC that sells the item is never a drop). \"remove\": true drops a recipe that was never released. The \"npcs\" section, keyed by NPC ID, sets name, sub, faction, map, x, y, instance or areas of an NPC (partial is fine), for NPCs ForeverDB lacks or places wrong. Keys starting with _ are ignored; use _note / _evidence for where the fix came from.",
+  "_readme": "Hand-verified fixes, applied last. Key recipes by spell ID. Any recipe field can be replaced: vendors, drops ([[npc, chance%]] or [[npc]]), quests, sources, learn, merchantFavor, reputation ({faction, standing}), side. Replacing a list freezes it; to add vendors or drops harvested in game, use \"addVendors\": [npc] and \"addDrops\": [[npc]] (or [[npc, chance%]]), which keep the baked ones and skip NPCs already listed (an NPC that sells the item is never a drop). \"remove\": true drops a recipe that was never released. The \"npcs\" section, keyed by NPC ID, sets name, sub, faction, map, x, y, instance or areas of an NPC (partial is fine), for NPCs ForeverDB lacks or places wrong. Keys starting with _ are ignored; use _note / _evidence for where the fix came from. The \"trainers\" section, keyed by NPC ID, says which trainer recipes an NPC teaches: \"teaches\": [spell...] lists them exactly (what the harvest export proposes; a trainer window shows the trainer's whole list); \"line\": skillLine with \"upTo\": skill, and optionally \"except\": [spell...], covers every recipe of that profession with a trainer source learned at or below upTo. \"exclusive\": true (with teaches only) marks a gimmick trainer, such as a specialization trainer: caps skip its recipes. An entry has exactly one of teaches or upTo; a malformed entry stops the build. Name, faction and position come from ForeverDB (fix them in \"npcs\"). The \"instances\" section, keyed by instance map ID, sets the entrance {map, x, y} a dungeon trainer's waypoint uses, when ForeverDB's first entrance is the wrong one.",
   "recipes": {
     "_example_1255143": {
       "vendors": [258306],
@@ -42,6 +42,139 @@
       "teach": [],
       "_note": "Ornate Mithril Helm, issue #11. Quest 2771 teaches the recipe directly.",
       "_evidence": "In game 2026-11-23, client 1.60.1: learned at Blacksmithing 241, below the baked learn 245 from WhatsTraining. ForeverDB: quest 2771 rewards money only, requires Blacksmithing 210."
+    }
+  },
+  "trainers": {
+    "2834": {
+      "teaches": [
+        1229745
+      ],
+      "_note": "Myizz Luckycatch",
+      "_evidence": "Harvested in game 2026-12-04"
+    },
+    "2836": {
+      "teaches": [
+        2661, 2662, 2664, 2665, 2666, 2668, 2670, 2672, 2674, 2675, 2737, 2738, 2739, 2740, 2741, 2742, 3116,
+        3117, 3292, 3293, 3294, 3296, 3319, 3320, 3323, 3324, 3326, 3328, 3331, 3333, 3337, 3491, 3501, 3502,
+        3506, 3508, 6517, 7223, 7408, 7817, 7818, 8768, 8880, 9916, 9918, 9920, 9921, 9926, 9928, 9931, 9935,
+        9959, 9961, 9968, 9983, 9985, 9986, 9987, 9993, 10001, 14379, 14380, 15972, 16639, 16640, 16641,
+        19666, 19667, 19668, 19669, 20201, 1230171, 1252229, 1252230, 1252231, 1252305, 1252306, 1252307,
+        1252308, 1252309
+      ],
+      "_note": "Brikk Keencraft",
+      "_evidence": "Harvested in game 2026-12-04"
+    },
+    "2857": {
+      "teaches": [
+        3922, 3923, 3924, 3925, 3926, 3929, 3930, 3931, 3977, 7430, 1230656
+      ],
+      "_note": "Thund",
+      "_evidence": "Harvested in game 2026-12-01"
+    },
+    "3345": {
+      "teaches": [
+        7420, 7426, 7454, 7457, 7745, 7748, 7771, 7779, 7788, 7795, 7857, 7861, 7863, 13378, 13421, 13485,
+        13501, 13503, 13529, 13538, 13607, 13622, 13626, 13628, 14293, 14807, 1230643
+      ],
+      "_note": "Godan",
+      "_evidence": "Harvested in game 2026-12-03"
+    },
+    "3355": {
+      "teaches": [
+        2661, 2662, 2664, 2665, 2666, 2668, 2670, 2672, 2674, 2675, 2737, 2738, 2739, 2740, 2741, 2742, 3116,
+        3117, 3292, 3293, 3294, 3296, 3319, 3320, 3323, 3324, 3326, 3328, 3331, 3333, 3337, 3491, 3501, 3502,
+        3506, 3508, 6517, 7223, 7408, 7817, 7818, 8768, 8880, 9916, 9918, 9920, 9921, 9926, 9928, 9931, 9935,
+        9983, 9985, 9986, 9987, 9993, 14379, 14380, 15972, 19666, 19667, 19668, 1230171, 1252229, 1252230,
+        1252231, 1252305, 1252306, 1252307, 1252308, 1252309
+      ],
+      "_note": "Saru Steelfury",
+      "_evidence": "Harvested in game 2026-11-30"
+    },
+    "3365": {
+      "teaches": [
+        2153, 2159, 2160, 2161, 2162, 2165, 2166, 2167, 2168, 3753, 3756, 3759, 3760, 3761, 3763, 3764, 3766,
+        3768, 3770, 3780, 3816, 3817, 3818, 7135, 9060, 9062, 9065, 9068, 9074, 9145, 9193, 9194, 20648,
+        20649, 1229432, 1255075, 1255076, 1255077, 1255078, 1255079, 1255080, 1255081, 1255143, 1255144,
+        1255145, 1255146
+      ],
+      "_note": "Karolek",
+      "_evidence": "Harvested in game 2026-12-02"
+    },
+    "3399": {
+      "teaches": [
+        2539, 2541, 2544, 2546, 6499, 6500, 21175, 1229737
+      ],
+      "_note": "Zamja",
+      "_evidence": "Harvested in game 2026-12-02"
+    },
+    "3412": {
+      "teaches": [
+        3922, 3923, 3924, 3925, 3926, 3929, 3930, 3931, 3932, 3934, 3936, 3937, 3938, 3941, 3942, 3945, 3946,
+        3947, 3949, 3950, 3953, 3955, 3956, 3973, 3977, 3978, 6458, 7430, 8334, 9271, 12584, 1230656
+      ],
+      "_note": "Nogg",
+      "_evidence": "Harvested in game 2026-12-01"
+    },
+    "5811": {
+      "teaches": [
+        2153, 2160, 2161, 2162, 3753, 3756, 3759, 3816, 9060, 9062, 9065, 1229432, 1255143, 1255144, 1255145,
+        1255146
+      ],
+      "_note": "Kamari",
+      "_evidence": "Harvested in game 2026-12-02"
+    },
+    "10278": {
+      "teaches": [
+        2661, 2662, 2665, 2666, 2737, 2738, 2739, 3116, 3293, 3294, 3319, 3320, 3323, 3324, 3326, 7408, 8880,
+        9983, 1230171, 1252229, 1252230, 1252231
+      ],
+      "_note": "Thrag Stonehoof",
+      "_evidence": "Harvested in game 2026-12-06"
+    },
+    "11066": {
+      "teaches": [
+        7420, 7426, 7454, 7457, 7748, 7771, 14293, 14807, 1230643
+      ],
+      "_note": "Jhag",
+      "_evidence": "Harvested in game 2026-12-03"
+    },
+    "11073": {
+      "teaches": [
+        7420, 7426, 7454, 7457, 7745, 7748, 7771, 7779, 7788, 7795, 7857, 7861, 7863, 13378, 13421, 13485,
+        13501, 13503, 13529, 13538, 13607, 13622, 13626, 13628, 13631, 13635, 13637, 13640, 13642, 13644,
+        13648, 13657, 13659, 13661, 13663, 13693, 13695, 13700, 13702, 13746, 13794, 13815, 13822, 13836,
+        13858, 13887, 13890, 13905, 13917, 13935, 13937, 13939, 13941, 13943, 13948, 14293, 14807, 14809,
+        14810, 17180, 17181
+      ],
+      "_note": "Annora, inside Uldaman: Enchanting's last trainer. Not exclusive: she teaches every Enchanting trainer recipe but 1230643. Wowhead's 65 also list 7411, 7412, 7413 and 13920, rank spells left out.",
+      "_evidence": "Wowhead (Forever) Teaches tab, checked by hand by the maintainer 2026-12-07"
+    },
+    "11178": {
+      "teaches": [
+        10003, 10007, 10011, 10015
+      ],
+      "exclusive": true,
+      "_note": "Borgosh Corebender: Weaponsmith specialization",
+      "_evidence": "Harvested in game 2026-12-03"
+    },
+    "11557": {
+      "teaches": [
+        2385, 2386, 2392, 2393, 2394, 2395, 2396, 2397, 2399, 2401, 2402, 2406, 2964, 3755, 3757, 3813, 3839,
+        3840, 3841, 3842, 3843, 3845, 3848, 3850, 3852, 3855, 3859, 3861, 3865, 3866, 3871, 3914, 6521, 6690,
+        7623, 7624, 8465, 8467, 8483, 8489, 8758, 8760, 8762, 8764, 8766, 8770, 8772, 8774, 8776, 8791, 8799,
+        8804, 12045, 12046, 12048, 12049, 12050, 12053, 12061, 12065, 12067, 12069, 12070, 12072, 12073,
+        12074, 12077, 12079, 12088, 12092, 18401, 18402, 1229504, 1257368, 1257369, 1257426, 1257427, 1257428,
+        1257429, 1257430, 1257431
+      ],
+      "_note": "Meilosh",
+      "_evidence": "Harvested in game 2026-12-04"
+    },
+    "244512": {
+      "teaches": [
+        2539, 2541, 2544, 2546, 6499, 6500, 21175, 1229737
+      ],
+      "_note": "Ortak Lomgok",
+      "_evidence": "Harvested in game 2026-12-04"
     }
   }
 }

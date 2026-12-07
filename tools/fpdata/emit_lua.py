@@ -6,12 +6,15 @@ Layout (all files share the addon namespace `ns.Data`):
   Professions.lua          skill line -> { name, file, recipes, new }
   Recipes/<Name>.lua       ns.Data.Recipes[skillLine][spell] = { ... } (one line per recipe)
   Ranks.lua                profession rank spells (Journeyman, Expert, ...)
-  NPCs.lua / Objects.lua / Quests.lua   entities referenced by recipe sources
+  NPCs.lua / Objects.lua / Quests.lua   entities referenced by recipe sources (and trainers)
+  Instances.lua            ns.Data.Instances[instanceMap] = { map, x, y }: the entrance of each
+                           instance a trainer stands in
   Categories.lua           TradeSkillCategory tree (empty when the table wasn't available)
   Locales/<locale>.lua     localized NPC / object / quest names (loaded only for that locale)
 
 Recipe fields: learn, yellow, green, grey, cat, creates, count, teach (item or list), bound,
-side, src (source types), trainer (copper), rep {faction, standing}, favor, vendors {npc...},
+side, src (source types), trainer (copper), trainers {npc...} (trainers known to teach it, by NPC ID;
+absent when none is known), rep {faction, standing}, favor, vendors {npc...},
 drops {{npc, chance%}...} (chance omitted when unknown, 12 kept), dropTotal, objects,
 objectTotal, containers, containerTotal,
 quests, unverified (types claimed without a known NPC/quest), unknown, new.
@@ -97,6 +100,8 @@ def recipe_table(r):
         t["src"] = r["sources"]
     if r.get("trainerCost"):
         t["trainer"] = r["trainerCost"]
+    if r.get("trainers"):
+        t["trainers"] = r["trainers"]
     if r.get("reputation"):
         t["rep"] = [r["reputation"]["faction"], r["reputation"]["standing"]]
     if r.get("merchantFavor"):
@@ -190,6 +195,13 @@ def emit(catalog, out_dir, build_label, meta):
     out.append("}")
     _write(os.path.join(out_dir, "NPCs.lua"), "\n".join(out) + "\n")
 
+    out = [header, "-- [instanceMapID] = { map (uiMapID), x, y (0-100) }: the entrance players walk to",
+           "ns.Data.Instances = {"]
+    for i, e in sorted(catalog.get("instances", {}).items()):
+        out.append("    [%d] = %s," % (i, lua({"map": e["map"], "x": e["x"], "y": e["y"]})))
+    out.append("}")
+    _write(os.path.join(out_dir, "Instances.lua"), "\n".join(out) + "\n")
+
     out = [header, "ns.Data.Objects = {"]
     for o, e in sorted(catalog["objects"].items()):
         t = {"name": e["name"]}
@@ -208,7 +220,7 @@ def emit(catalog, out_dir, build_label, meta):
         out.append("    [%d] = %s," % (q, lua(t)))
     out.append("}")
     _write(os.path.join(out_dir, "Quests.lua"), "\n".join(out) + "\n")
-    files += ["NPCs.lua", "Objects.lua", "Quests.lua"]
+    files += ["NPCs.lua", "Instances.lua", "Objects.lua", "Quests.lua"]
 
     # Categories
     out = [header, "-- [categoryID] = { name (enUS), parent, line (skill line), order }",

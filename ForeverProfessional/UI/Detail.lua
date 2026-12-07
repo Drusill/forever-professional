@@ -583,6 +583,7 @@ local function RenderCard(b, y, width, pending)
     w.detail:SetText(card.detail or "")
     w.waypoint:SetShown(card.waypoint ~= nil)
     w.dungeon:SetShown(card.waypoint == nil and card.instance or false)
+    w:SetAlpha(card.hint and 0.6 or 1)  -- a hint card is a note, not a place to go
     local right = (card.waypoint and BUTTON_W + 16) or (card.instance and 70) or 10
     local textW = width - (8 + CARD_ICON + 9) - right
     w.title:SetWidth(textW)

@@ -4,7 +4,7 @@ import pathlib
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from harness import ALTS, Addon, lua_list, plain  # noqa: E402
+from harness import ALTS, TRAINER_FIXTURES, Addon, lua_list, plain  # noqa: E402
 
 LEARNED = "mock.learned = { [2329] = true }"
 COPPER = r"|TInterface\MoneyFrame\UI-CopperIcon:0:0:2:0|t"
@@ -186,6 +186,46 @@ class DetailTest(unittest.TestCase):
         cards = self.shown(self.d.cardWidgets)
         self.assertTrue(cards)
         self.assertFalse(any(w.waypoint.shown for w in cards))
+
+    def trainer_card(self, *npcs):
+        self.a.inject(TRAINER_FIXTURES)
+        self.a.ns.Data.Recipes[171][2329].trainers = self.a.lua.table_from(list(npcs))
+        self.UI.state.sourcesOpen = True
+        self.select(2329)
+        return next(w for w in self.shown(self.d.cardWidgets) if w.card.type == "trainer")
+
+    def test_trainer_card_waypoint(self):
+        card = self.trainer_card(900003)
+        self.assertEqual(card.title.text, "Neutral Smith <Master Blacksmith>")
+        self.assertTrue(card.waypoint.shown)
+        self.a.call(card.waypoint, "Click")
+        wps = lua_list(self.a.mock.waypoints)
+        self.assertEqual(wps[0].uiMapID, 1434)
+        self.assertAlmostEqual(wps[0].x, 0.29)
+        self.assertTrue(any("Waypoint set: Neutral Smith (Map 1434 29.0, 75.6)." in p for p in self.a.printed()))
+
+    def test_dungeon_trainer_waypoint_to_the_entrance(self):
+        card = self.trainer_card(900004)
+        self.assertTrue(card.waypoint.shown)
+        self.assertFalse(card.dungeon.shown)
+        self.a.call(card.waypoint, "Click")
+        self.assertEqual(lua_list(self.a.mock.waypoints)[0].uiMapID, 1418)
+        self.assertTrue(any("Instance 70 entrance (Map 1418 44.6, 12.1)" in p for p in self.a.printed()))
+
+    def test_trainer_hint_card_is_dimmed(self):
+        named = self.trainer_card(900003)  # the only Alchemy trainer known: a hint card follows
+        hint = next(w for w in self.shown(self.d.cardWidgets) if w.card.hint)
+        self.assertEqual((hint.title.text, hint.detail.text),
+                         ("Other trainers", "Other Alchemy trainers may teach it too"))
+        self.assertFalse(hint.waypoint.shown)
+        self.assertFalse(hint.dungeon.shown)
+        self.assertLess(self.a.call(hint, "GetAlpha"), 1)
+        self.assertEqual(self.a.call(named, "GetAlpha"), 1)
+
+    def test_dungeon_trainer_without_entrance_shows_the_badge(self):
+        card = self.trainer_card(900005)
+        self.assertFalse(card.waypoint.shown)
+        self.assertTrue(card.dungeon.shown)
 
     def test_dungeon_card(self):
         self.select(1262978, 185)

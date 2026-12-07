@@ -33,9 +33,8 @@ python tools/harvest_export.py "<WoW>\_forever_\WTF\Account\<ACCOUNT>\SavedVaria
 
 `/reload` or log out first: the game writes the file then. The script prints, and never writes anything:
 
-1. a JSON object `{"recipes": {...}, "npcs": {...}}`: `addVendors` / `addDrops` for the sightings neither the baked data nor `overrides.json` has, with `_evidence`. Review each entry and paste the ones you trust into `overrides.json`; an entry with `_note: "Merge into the existing entry"` belongs inside the spell's existing entry. Paste an `npcs` entry only if the rebuilt report still shows that NPC without a position (ForeverDB usually knows it);
-2. a trainer report for issue #17: each trainer seen, its position, how many catalog recipes it teaches, and those not baked as trainer recipes;
-3. a summary line.
+1. a JSON object `{"recipes": {...}, "npcs": {...}, "trainers": {...}}`: `addVendors` / `addDrops` for the sightings neither the baked data nor `overrides.json` has, and for each trainer seen a `teaches` list of the catalog recipes it showed that the data doesn't link to it yet, each with `_evidence`. A trainer window lists the trainer's whole list (recipes above the character's skill and ones already known too), so a fresh `teaches` entry is that trainer's complete list. Review each entry and paste the ones you trust into `overrides.json`; an entry with `_note: "Merge into the existing entry"` belongs inside the existing recipe or trainer entry. Rebuild before exporting again: a trainer covered by a `line` + `upTo` cap counts as covered only once the data is rebuilt. Paste an `npcs` entry only if the rebuilt report still shows that NPC without a position (ForeverDB usually knows it);
+2. a summary line.
 
 Rates aren't harvested: drops are proposed as `[npc]` (unknown rate).
 
@@ -63,9 +62,11 @@ Open question on ForeverDB's provenance: it doesn't scrape Wowhead itself, but i
 - **Source types (`src`):** `auto` (learned with the profession: AcquireMethod 1), `trainer`, `vendor`, `quest`, `drop`, `object`, `container`, `crafted`, `worldObject`.
 - **`unverified`:** WhatsTraining claims a source type but no NPC or quest is known. The type is kept so the UI can say "Vendor (unknown)".
 - **`unknown`:** no source at all.
-- **Positions:** the uiMap with the most spawn points, first point, in 0–100 coordinates. Dungeon bosses with no map point get `instance` (the instance map ID) instead.
+- **Positions:** the uiMap with the most spawn points, first point, in 0–100 coordinates. On a tie between a capital's map (1453 Stormwind, 1454 Orgrimmar, 1455 Ironforge, 1456 Thunder Bluff, 1457 Darnassus, 1458 Undercity) and another map of the same continent, the capital wins, so Thunder Bluff NPCs aren't placed on Mulgore (a capital spot on another continent is a ForeverDB artifact and never wins). Dungeon bosses with no map point get `instance` (the instance map ID) instead.
 - **Overrides:** `tools/overrides.json` is applied last and wins (see its `_readme`). Put hand-verified fixes there, with `_evidence`.
   - A recipe field such as `vendors` or `drops` replaces the baked list, which then stops following upstream. To add to it instead, use `addVendors: [npc]` and `addDrops: [[npc]]` (or `[[npc, chance%]]`): NPCs already listed are skipped, an NPC that sells the item is never added as a drop, and the source type joins `src` and leaves `unverified`. This is what the harvest export proposes.
+  - The `trainers` section links trainer recipes to trainer NPCs, one entry per NPC ID. `teaches: [spell...]` lists exactly what that trainer teaches (the harvest export writes these; a listed recipe without a trainer source gains one). `line` + `upTo` (+ `except: [spell...]`) covers every recipe of that profession with a `trainer` source and `learn` ≤ `upTo`: a cap never turns a vendor recipe into a trainer recipe. `exclusive: true` (with `teaches` only) marks a gimmick trainer (a specialization, Annora-like): caps skip its recipes. An entry has exactly one of `teaches` or `upTo`; `upTo` needs `line`; `exclusive` needs `teaches`; a malformed entry stops the build. Spells not in the catalog are skipped and named in the report. Every trainer NPC joins `NPCs.lua`, with name, faction and position from ForeverDB (fix them in `npcs`).
+  - A trainer standing in a dungeon gets its entrance in `Instances.lua`: ForeverDB's first entrance of the dungeon whose area is on that instance map (`area` → `dng`). The `instances` section (`"70": { "map": 1418, "x": 65.2, "y": 43.5 }`) picks another one. Only trainer instances are baked.
   - The `npcs` section sets an NPC's `name`, `sub`, `faction`, `map`, `x`, `y`, `instance` or `areas` (partial is fine). An NPC that a recipe override adds gets its name and position from ForeverDB when ForeverDB knows it; use `npcs` only when it doesn't, or places it wrong.
 
 ## Data format
