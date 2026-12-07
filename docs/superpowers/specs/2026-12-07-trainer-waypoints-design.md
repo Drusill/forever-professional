@@ -253,10 +253,13 @@ The review counted the rows that named a single trainer with the first data: 181
 Alliance. Most were only the one trainer *known*: all 81 Horde Tailoring recipes, Linen included, read
 "Trainer · Meilosh (Felwood)", and Alliance beginners were sent to Brikk or Annora. The maintainer chose:
 
-- **Evidence rule.** The row names the one usable trainer only when the data knows another trainer of
-  that profession the character can use. Trainer lists are complete, so that trainer doesn't teach the
-  recipe. Otherwise the row stays "Trainer · cost". With the first data: Horde 99 rows (Brikk, Borgosh,
-  Annora, Nogg, Karolek), Alliance 0.
+- **Evidence rule, by span.** The row names the one usable trainer only when the data knows another
+  trainer of that profession the character can use whose list covers the recipe's level: the list
+  starts at or below it, and reaches it or goes past 125 (an Expert's list; Journeyman lists stop
+  around 50). Trainer lists are complete, so that trainer doesn't teach the recipe. Otherwise the row
+  stays "Trainer · cost". The span keeps a harvested Journeyman from making Annora or Meilosh "the only
+  trainer" again, and a specialization list (Borgosh, 210-235) from proving anything below it. With the
+  first data: Horde 49 rows (Brikk 9, Borgosh 4, Annora 35, Karolek 1), Alliance 0.
 - **Hint card.** Under the same condition, the detail pane adds a dimmed card after the trainer's:
   "Other trainers", "Other <Profession> trainers may teach it too". It has no waypoint.
 - **Capital cities first.** Trainer cards list capital-city trainers first, so a Linen recipe leads with
