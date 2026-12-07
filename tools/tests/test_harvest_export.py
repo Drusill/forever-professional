@@ -96,22 +96,52 @@ class ProposeTests(CatalogMixin, unittest.TestCase):
 
     def test_npcs(self):
         out = self.propose()
-        self.assertEqual(sorted(out["npcs"]), ["12418", "3500"])  # the trainer goes in the report
+        self.assertEqual(sorted(out["npcs"]), ["12418", "3500", "4596"])
         v = out["npcs"]["3500"]
         self.assertEqual((v["name"], v["map"], v["x"], v["y"]), ("Test Vendor", 1444, 74.7, 31.1))
         self.assertEqual(v["_evidence"], "Harvested in game 2026-11-30")
         self.assertIn("Rebuild first", v["_note"])
         self.assertNotIn("name", out["npcs"]["12418"])  # drop NPCs have no name
         out = self.propose({"npcs": {"3500": {"map": 1}}})
-        self.assertEqual(sorted(out["npcs"]), ["12418"])
+        self.assertEqual(sorted(out["npcs"]), ["12418", "4596"])
 
 
-class ReportTests(CatalogMixin, unittest.TestCase):
-    def test_trainer_report(self):
-        text = harvest_export.trainer_report(self.harvest, self.recipes, self.npcs)
-        self.assertIn("NPC 4596 Test Trainer, map 1453 (50, 40.5): 2 catalog spells", text)
-        self.assertIn("not baked as trainer recipes: 1263031", text)
-        self.assertNotIn("1252306", text.split("not baked")[1])
+class TrainerProposeTests(CatalogMixin, unittest.TestCase):
+    def test_new_trainer_entry(self):
+        out = harvest_export.propose(self.harvest, self.recipes, self.npcs, {})
+        self.assertEqual(out["trainers"]["4596"], {"teaches": [1252306, 1263031],
+                                                   "_evidence": "Harvested in game 2026-11-30"})
+        self.assertEqual(out["trainerPairs"], 2)
+        t = out["npcs"]["4596"]  # not in NPCs.lua: name and position proposed
+        self.assertEqual((t["name"], t["map"], t["x"], t["y"]), ("Test Trainer", 1453, 50, 40.5))
+
+    def test_merge_into_existing_entry(self):
+        out = harvest_export.propose(self.harvest, self.recipes, self.npcs,
+                                     {"trainers": {"4596": {"teaches": [1252306]}}})
+        self.assertEqual(out["trainers"]["4596"]["teaches"], [1263031])
+        self.assertEqual(out["trainers"]["4596"]["_note"], "Merge into the existing entry")
+        self.assertEqual(out["trainerPairs"], 1)
+        self.assertEqual(out["skipped"], 4)  # 3 vendor / drop pairs and 1252306
+
+    def test_covered_pairs_skipped(self):
+        recipes = dict(self.recipes)  # the catalog is shared by the class: don't change it
+        for s in (1252306, 1263031):
+            recipes[s] = dict(recipes[s], trainers=[4596])
+        out = harvest_export.propose(self.harvest, recipes, self.npcs, {})
+        self.assertNotIn("4596", out["trainers"])
+        self.assertNotIn("4596", out["npcs"])  # no proposal for it: no NPC proposal either
+        self.assertEqual(out["trainerPairs"], 0)
+
+    def test_days_span(self):
+        harvest = dict(self.harvest, trainers={4596: {1252306: "2026-12-04", 1263031: "2026-11-30"}})
+        out = harvest_export.propose(harvest, self.recipes, self.npcs, {})
+        self.assertEqual(out["trainers"]["4596"]["_evidence"], "Harvested in game 2026-11-30 to 2026-12-04")
+
+    def test_spells_outside_the_catalog_ignored(self):
+        harvest = dict(self.harvest, trainers={4596: {999999999: "2026-11-30"}})
+        out = harvest_export.propose(harvest, self.recipes, self.npcs, {})
+        self.assertEqual(out["trainers"], {})
+        self.assertEqual(out["trainerPairs"], 0)
 
 
 class MainTests(unittest.TestCase):
@@ -129,8 +159,10 @@ class MainTests(unittest.TestCase):
             self.assertEqual(f.read(), before)
         self.assertEqual(code, 0)
         self.assertIn('"addVendors": [\n        3500\n      ]', out)
-        self.assertIn("Trainers (for #17, not overrides)", out)
-        self.assertIn("Proposed 1 vendor and 1 drop pairs for 2 recipes, 2 NPCs; skipped 3 pairs already covered.", out)
+        self.assertIn('"trainers": {', out)
+        self.assertNotIn("Trainers (for #17", out)
+        self.assertIn("Proposed 1 vendor, 1 drop and 2 trainer pairs for 2 recipes, 1 trainers, 3 NPCs; "
+                      "skipped 3 pairs already covered.", out)
 
     def test_missing_file(self):
         code, _, err = self.run_main([os.path.join(TOOLS, "no-such-file.lua")])

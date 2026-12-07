@@ -33,9 +33,8 @@ python tools/harvest_export.py "<WoW>\_forever_\WTF\Account\<ACCOUNT>\SavedVaria
 
 `/reload` or log out first: the game writes the file then. The script prints, and never writes anything:
 
-1. a JSON object `{"recipes": {...}, "npcs": {...}}`: `addVendors` / `addDrops` for the sightings neither the baked data nor `overrides.json` has, with `_evidence`. Review each entry and paste the ones you trust into `overrides.json`; an entry with `_note: "Merge into the existing entry"` belongs inside the spell's existing entry. Paste an `npcs` entry only if the rebuilt report still shows that NPC without a position (ForeverDB usually knows it);
-2. a trainer report for issue #17: each trainer seen, its position, how many catalog recipes it teaches, and those not baked as trainer recipes;
-3. a summary line.
+1. a JSON object `{"recipes": {...}, "npcs": {...}, "trainers": {...}}`: `addVendors` / `addDrops` for the sightings neither the baked data nor `overrides.json` has, and for each trainer seen a `teaches` list of the catalog recipes it showed that the data doesn't link to it yet, each with `_evidence`. A trainer window lists the trainer's whole list (recipes above the character's skill and ones already known too), so a fresh `teaches` entry is that trainer's complete list. Review each entry and paste the ones you trust into `overrides.json`; an entry with `_note: "Merge into the existing entry"` belongs inside the existing recipe or trainer entry. Rebuild before exporting again: a trainer covered by a `line` + `upTo` cap counts as covered only once the data is rebuilt. Paste an `npcs` entry only if the rebuilt report still shows that NPC without a position (ForeverDB usually knows it);
+2. a summary line.
 
 Rates aren't harvested: drops are proposed as `[npc]` (unknown rate).
 

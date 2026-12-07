@@ -5,10 +5,10 @@
 Reads ForeverProfessionalDB.harvested from a SavedVariables file, compares it with the baked data
 (ForeverProfessional/Data) and tools/overrides.json, and prints:
 
-1. a JSON object {"recipes": {...}, "npcs": {...}} with addVendors / addDrops entries for the sightings
-   the data doesn't have yet, each with an _evidence line, ready to review and paste into overrides.json;
-2. a trainer report (for issue #17, not overrides);
-3. a summary line.
+1. a JSON object {"recipes": {...}, "npcs": {...}, "trainers": {...}} with addVendors / addDrops
+   entries and trainer `teaches` lists for the sightings the data doesn't have yet, each with an
+   _evidence line, ready to review and paste into overrides.json;
+2. a summary line.
 
 It never writes a file. Standard library only.
 """
@@ -91,9 +91,10 @@ def _spells_by_item(recipes):
 def propose(harvest, recipes, npcs, overrides):
     """Proposed override entries for the harvested pairs the data and overrides don't cover.
 
-    Returns {"recipes", "npcs", "skipped", "vendorPairs", "dropPairs"}."""
+    Returns {"recipes", "npcs", "trainers", "skipped", "vendorPairs", "dropPairs", "trainerPairs"}."""
     ov_recipes = _dict(overrides.get("recipes"))
     ov_npcs = _dict(overrides.get("npcs"))
+    ov_trainers = _dict(overrides.get("trainers"))
     by_item = _spells_by_item(recipes)
 
     def known(spell):
@@ -137,6 +138,32 @@ def propose(harvest, recipes, npcs, overrides):
             entry["_note"] = "Merge into the existing entry"
         out_recipes[str(spell)] = entry
 
+    # Trainers: a pair is covered when the baked recipe lists the NPC in `trainers`, or the NPC's
+    # override entry lists the spell in `teaches` (a cap entry covers its spells once rebuilt).
+    out_trainers, trainer_pairs = {}, 0
+    for npc in sorted(harvest["trainers"]):
+        entry = _dict(ov_trainers.get(str(npc)))
+        listed = {int(s) for s in entry.get("teaches") or []}
+        todo, days = [], []
+        for spell in sorted(harvest["trainers"][npc]):
+            if spell not in recipes:
+                continue
+            if npc in _ids(recipes[spell].get("trainers")) or spell in listed:
+                counts["skipped"] += 1
+                continue
+            todo.append(spell)
+            days.append(harvest["trainers"][npc][spell])
+        if not todo:
+            continue
+        trainer_pairs += len(todo)
+        first, last = min(days), max(days)
+        proposal = {"teaches": todo,
+                    "_evidence": "Harvested in game %s" % (first if first == last else "%s to %s" % (first, last))}
+        if str(npc) in ov_trainers:
+            proposal["_note"] = "Merge into the existing entry"
+        out_trainers[str(npc)] = proposal
+        referenced.add(npc)
+
     out_npcs = {}
     for npc in sorted(referenced):
         info = harvest["npcs"].get(npc)
@@ -147,25 +174,8 @@ def propose(harvest, recipes, npcs, overrides):
         entry["_note"] = NPC_NOTE
         out_npcs[str(npc)] = entry
 
-    return {"recipes": out_recipes, "npcs": out_npcs, "skipped": counts["skipped"],
-            "vendorPairs": counts["vendors"], "dropPairs": counts["drops"]}
-
-
-def trainer_report(harvest, recipes, npcs):
-    """Plain text: each trainer seen, its position and how many catalog recipes it teaches."""
-    lines = ["Trainers (for #17, not overrides):"]
-    if not harvest["trainers"]:
-        lines.append("  none recorded")
-    for npc in sorted(harvest["trainers"]):
-        spells = sorted(s for s in harvest["trainers"][npc] if s in recipes)
-        info = harvest["npcs"].get(npc) or npcs.get(npc) or {}
-        where = ("map %s (%s, %s)" % (info["map"], info.get("x"), info.get("y"))
-                 if info.get("map") else "no position")
-        lines.append("  NPC %d %s, %s: %d catalog spells" % (npc, info.get("name") or "?", where, len(spells)))
-        not_trainer = [s for s in spells if "trainer" not in (recipes[s].get("src") or [])]
-        if not_trainer:
-            lines.append("    not baked as trainer recipes: " + ", ".join(str(s) for s in not_trainer))
-    return "\n".join(lines)
+    return {"recipes": out_recipes, "npcs": out_npcs, "trainers": out_trainers, "skipped": counts["skipped"],
+            "vendorPairs": counts["vendors"], "dropPairs": counts["drops"], "trainerPairs": trainer_pairs}
 
 
 def main(argv):
@@ -181,13 +191,13 @@ def main(argv):
     with open(OVERRIDES, encoding="utf-8") as f:
         overrides = json.load(f)
     result = propose(harvest, recipes, npcs, overrides)
-    print(json.dumps({"recipes": result["recipes"], "npcs": result["npcs"]}, indent=2, ensure_ascii=False))
+    print(json.dumps({"recipes": result["recipes"], "npcs": result["npcs"], "trainers": result["trainers"]},
+                     indent=2, ensure_ascii=False))
     print()
-    print(trainer_report(harvest, recipes, npcs))
-    print()
-    print("Proposed %d vendor and %d drop pairs for %d recipes, %d NPCs; skipped %d pairs already covered."
-          % (result["vendorPairs"], result["dropPairs"], len(result["recipes"]), len(result["npcs"]),
-             result["skipped"]))
+    print("Proposed %d vendor, %d drop and %d trainer pairs for %d recipes, %d trainers, %d NPCs; "
+          "skipped %d pairs already covered."
+          % (result["vendorPairs"], result["dropPairs"], result["trainerPairs"], len(result["recipes"]),
+             len(result["trainers"]), len(result["npcs"]), result["skipped"]))
     return 0
 
 
