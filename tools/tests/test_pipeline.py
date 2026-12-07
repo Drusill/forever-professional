@@ -334,6 +334,44 @@ class ReportTests(unittest.TestCase):
         entries = [x for x in lines if x.startswith("- ")]
         self.assertEqual(entries, ["- Leatherworking `1255143` Pattern: Moonglow Boots: learn 45, yellow 40"])
 
+    def test_trainer_coverage(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Leatherworking.lua"), "w", encoding="utf-8") as f:
+            f.write(WT_SAMPLE)
+        recipes, ranks = whatstraining.load(d)
+        recipes.append(trainer_recipe(2153, 15, 50))
+        fdb = fake_fdb()
+        # 2153 gets three trainers: 2836 on a map, 11073 in Uldaman (entrance known), 5811 unknown to
+        # ForeverDB. 1255143 (trainer + vendor) gets none.
+        cat = merge.build(recipes, ranks, fdb, sla_rows(), {}, {"trainers": {
+            "2836": {"teaches": [2153]}, "11073": {"teaches": [2153]}, "5811": {"teaches": [2153]}}})
+        text = report.build_report(cat, {"sources": {}}, fdb)
+        self.assertIn("| Trainer recipes: a trainer known | 0 / 1 (0%) | 1 / 1 (100%) |", text)
+        lines = self.section(text, "## Trainer recipes with no trainer")
+        self.assertEqual(lines[0], "## Trainer recipes with no trainer (1)")
+        self.assertIn("Leatherworking 1.", lines)
+        self.assertEqual([x for x in lines if x.startswith("- ")],
+                         ["- Leatherworking `1255143` Pattern: Moonglow Boots"])
+        npc_line = next(x for x in text.splitlines() if x.startswith("NPCs: "))
+        self.assertTrue(npc_line.endswith(" Trainers: 3 (1 on a map, 1 in an instance with an entrance)."),
+                        npc_line)
+        lines = self.section(text, "## Trainers without a map position or entrance")
+        self.assertEqual(lines[0], "## Trainers without a map position or entrance (1)")
+        self.assertEqual([x for x in lines if x.startswith("- ")], ["- `5811` ?"])
+        lines = self.section(text, "## Trainer entries applied")
+        self.assertIn("- `2836`: teaches 1", lines)
+        self.assertIn("- `5811`: teaches 1", lines)
+
+    def test_no_trainer_entries_section_without_entries(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Leatherworking.lua"), "w", encoding="utf-8") as f:
+            f.write(WT_SAMPLE)
+        recipes, ranks = whatstraining.load(d)
+        fdb = fake_fdb()
+        text = report.build_report(merge.build(recipes, ranks, fdb, sla_rows(), {}, {}), {"sources": {}}, fdb)
+        self.assertNotIn("## Trainer entries applied", text)
+        self.assertIn("## Trainers without a map position or entrance (0)", text)
+
 
 class SmallSampleTests(unittest.TestCase):
     def test_small_sample_rates(self):
