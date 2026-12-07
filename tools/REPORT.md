@@ -42,9 +42,10 @@ Profession rank spells (not recipes): 36.
 | Drop recipes: a drop NPC on a map or in a known instance | 329 / 363 (91%) | 402 / 411 (98%) |
 | Drop recipes: a drop rate is known | 3 / 363 (1%) | 392 / 411 (95%) |
 | Quest recipes: quest giver known | 42 / 42 (100%) | 87 / 93 (94%) |
+| Trainer recipes: a trainer known | 34 / 57 (60%) | 280 / 434 (65%) |
 
 Categories: 159 categories with names (TradeSkillCategory).
-NPCs: 1992 (1490 on a map, 384 more with only an instance). Objects: 77. Quests: 190.
+NPCs: 2004 (1501 on a map, 385 more with only an instance). Objects: 77. Quests: 190. Trainers: 15 (14 on a map, 1 in an instance with an entrance).
 Drop rates set aside for a small sample (fewer than 5 drops seen): 59.
 
 ## Claimed by WhatsTraining but no NPC / quest found (39)
@@ -155,6 +156,78 @@ Fill these in `tools/overrides.json`, or harvest them in game.
 - Engineering `1319155` Schematic: Small White Rocket
 - ... and 36 more
 
+## Trainer recipes with no trainer (177)
+
+The recipe card says only "Trainer". Add a `trainers` entry in `tools/overrides.json` (the harvest export proposes them from trainer windows seen in game).
+
+Alchemy 43, Blacksmithing 5, Cooking 2, Engineering 45, First Aid 11, Herbalism 1, Leatherworking 47, Mining 12, Skinning 1, Tailoring 10.
+- First Aid `1244431` Minor Healing Potion
+- First Aid `1230117` First Aid Kit
+- First Aid `1244432` Lesser Healing Potion
+- First Aid `1259342` Simple Poultice
+- First Aid `1244433` Healing Potion
+- First Aid `1259347` Woolen Tourniquet
+- Alchemy `1230564` Mana Well
+- Alchemy `1249630` Cerulean Dye
+- Alchemy `1249633` Sulfuric Acid
+- Alchemy `1244645` Lesser Discolored Healing Potion
+- Alchemy `1249631` Magenta Dye
+- Alchemy `1244646` Discolored Healing Potion
+- Alchemy `1244647` Greater Discolored Healing Potion
+- Alchemy `1249632` Viridian Dye
+- Alchemy `1244648` Superior Discolored Healing Potion
+- Alchemy `1231583` Recipe: Major Discolored Healing Potion
+- Herbalism `1229705` Incense Candle
+- Mining `1230161` Lodestone
+- Mining `1249637` Azerothium Bar
+- Mining `1306126` Heavy Thorium Bar
+- Tailoring `1263425` Faction Banner
+- Engineering `1249634` Sandpaper
+- Skinning `1229517` Camp Chair
+- First Aid `3276` Heavy Linen Bandage
+- First Aid `3277` Wool Bandage
+- First Aid `7934` Anti-Venom
+- First Aid `3278` Heavy Wool Bandage
+- First Aid `7928` Silk Bandage
+- Blacksmithing `9954` Truesilver Gauntlets
+- Blacksmithing `9974` Truesilver Breastplate
+- Blacksmithing `28242` Plans: Icebane Breastplate
+- Blacksmithing `28243` Plans: Icebane Gauntlets
+- Blacksmithing `28244` Plans: Icebane Bracers
+- Leatherworking `3774` Green Leather Belt
+- Leatherworking `7147` Guardian Pants
+- Leatherworking `7151` Barbaric Shoulders
+- Leatherworking `9196` Dusky Leather Armor
+- Leatherworking `3776` Green Leather Bracers
+- Leatherworking `9198` Frost Leather Cloak
+- Leatherworking `9201` Dusky Bracers
+- Leatherworking `6661` Barbaric Harness
+- Leatherworking `7156` Guardian Gloves
+- Leatherworking `9206` Dusky Belt
+- Leatherworking `10482` Cured Thick Hide
+- Leatherworking `10487` Thick Armor Kit
+- Leatherworking `20650` Thick Leather
+- Leatherworking `10499` Nightscape Tunic
+- Leatherworking `10507` Nightscape Headband
+- Leatherworking `10511` Turtle Scale Breastplate
+- Leatherworking `10518` Turtle Scale Bracers
+- Leatherworking `10621` Wolfshead Helm
+- Leatherworking `14930` Quickdraw Quiver
+- Leatherworking `14932` Thick Leather Ammo Pouch
+- Leatherworking `10548` Nightscape Pants
+- Leatherworking `10552` Turtle Scale Helm
+- Leatherworking `10630` Gauntlets of the Sea
+- Leatherworking `10556` Turtle Scale Leggings
+- Leatherworking `10558` Nightscape Boots
+- Leatherworking `10619` Dragonscale Gauntlets
+- Leatherworking `10632` Helm of Fire
+- ... and 117 more
+
+## Trainers without a map position or entrance (0)
+
+Their cards have no waypoint. Fix the position in the `npcs` section, or the entrance in `instances`.
+
+
 ## Learn level above the yellow threshold (16)
 
 The learn level is probably stale. Check "Requires <Profession> (N)" on the recipe item's tooltip in game and fix confirmed values in `tools/overrides.json`.
@@ -199,3 +272,21 @@ Alchemy 26, Blacksmithing 94, Cooking 3, Enchanting 37, Engineering 33, First Ai
 - `9972`: learn, teach
 - `9979`: learn, teach
 - `9980`: learn, teach
+
+## Trainer entries applied
+
+- `2834`: teaches 1
+- `2836`: teaches 80
+- `2857`: teaches 11
+- `3345`: teaches 27
+- `3355`: teaches 71
+- `3365`: teaches 46
+- `3399`: teaches 8
+- `3412`: teaches 32
+- `5811`: teaches 16
+- `10278`: teaches 22
+- `11066`: teaches 9
+- `11073`: teaches 61
+- `11178`: teaches 4
+- `11557`: teaches 81
+- `244512`: teaches 8

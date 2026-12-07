@@ -197,7 +197,7 @@ class PrimarySourceTest(unittest.TestCase):
         self.assertEqual(self.ps(171, 7255, None)[1], "Vendor · Xandar Goodbeard (Map 1432)")
 
     def test_vendor_only_other_faction_tagged(self):
-        self.assertEqual(self.ps(171, 1251753, "Alliance"), ("vendor", "Vendor · Algernon (Map 1421) · Horde", 2))
+        self.assertEqual(self.ps(171, 1251753, "Alliance"), ("vendor", "Vendor · Algernon (Map 1458) · Horde", 2))
 
     def test_drop_counts_totals(self):
         self.assertEqual(self.ps(171, 3230), ("drop", "Drop · Councilman Hartin (Map 1421)", 547 + 14))
