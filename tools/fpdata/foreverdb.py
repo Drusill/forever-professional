@@ -10,6 +10,7 @@ Relevant tables (keys are strings in the JSON):
   obj[id]    [name]           quest[id] [name, level, minLevel]   qg[quest] ["c123", "o45"]
   spz["c<npc>" | "o<obj>"]  {uiMap: [x, y, x, y, ...]}  0-1000 map coordinates
   spw["c<npc>" | "o<obj>"]  [[instanceMap, x, y, ...]]   world coordinates
+  umap[uiMap] [name, parentMap, ...]   a zone's or city's parent is its continent
   loc[locale][npc|obj|quest|item][id]  localized names
   area[id]   [name, mapID, parentArea, ...]   an area whose mapID is an instance map is that dungeon
   dng[area]  [name, parentArea, [uiMap, x*10, y*10, ...] | None]   dungeon entrances
@@ -129,16 +130,24 @@ class ForeverDB:
     def position(self, kind, ident):
         """Best known position: {map, x, y, spawns} in percent (0-100), or {instance} or None.
 
-        Picks the uiMap with the most spawn points (on a tie a capital's map, then the lowest map ID)
-        and returns its first point; falls back to the instance map of world coordinates (e.g.
-        dungeon bosses, which have no uiMap spot).
+        Picks the uiMap with the most spawn points and returns its first point. On a tie a capital's
+        map wins over a map of the same continent (umap parent), else the lowest map ID: a capital
+        spot on another continent is a projection artifact (Krusk, 2229). Falls back to the instance
+        map of world coordinates (e.g. dungeon bosses, which have no uiMap spot).
         """
         key = "%s%d" % (kind, int(ident))
         for table in ("spz", "spm"):
             spots = self.d.get(table, {}).get(key)
             if spots:
-                ui_map, pts = max(spots.items(), key=lambda kv: (
-                    len(kv[1]), int(kv[0]) in CAPITAL_MAPS, -int(kv[0])))
+                most = max(len(p) for p in spots.values())
+                tied = [int(m) for m, p in spots.items() if len(p) == most]
+
+                def city_tie(m):  # a capital tied with a map of its own continent (Thunder Bluff / Mulgore)
+                    return m in CAPITAL_MAPS and any(
+                        o != m and self._continent(o) is not None and self._continent(o) == self._continent(m)
+                        for o in tied)
+                ui_map = max(tied, key=lambda m: (city_tie(m), -m))
+                pts = spots[str(ui_map)]
                 if len(pts) >= 2:
                     return {"map": int(ui_map), "x": round(pts[0] / 10.0, 1), "y": round(pts[1] / 10.0, 1),
                             "spawns": len(pts) // 2}
@@ -161,6 +170,11 @@ class ForeverDB:
             if pts and len(pts) >= 3:
                 return {"map": int(pts[0]), "x": round(pts[1] / 10.0, 1), "y": round(pts[2] / 10.0, 1)}
         return None
+
+    def _continent(self, ui_map):
+        """The parent map of a uiMap (its continent for a zone or city), or None."""
+        m = self._get("umap", ui_map)
+        return m[1] if m and len(m) > 1 else None
 
     def ui_map_name(self, ui_map):
         m = self._get("umap", ui_map)

@@ -391,7 +391,11 @@ class ForeverDBTests(unittest.TestCase):
     def fdb(self):
         return ForeverDB({
             "spz": {"c10278": {"1412": [386, 369], "1456": [394, 567]},
-                    "c1": {"1412": [1, 1, 2, 2], "1456": [3, 3]}},
+                    "c1": {"1412": [1, 1, 2, 2], "1456": [3, 3]},
+                    "c2229": {"1416": [622, 825], "1424": [632, 207], "1454": [750, 342]}},
+            "umap": {"1412": ["Mulgore", 1414, 3, 2], "1456": ["Thunder Bluff", 1414, 3, 0],
+                     "1454": ["Orgrimmar", 1414, 3, 0], "1416": ["Alterac Mountains", 1415, 3, 2],
+                     "1424": ["Hillsbrad Foothills", 1415, 3, 2]},
             "area": {"1337": ["Uldaman", 70, 0, 0, 0, 0], "1517": ["Uldaman", 0, 3, 0, 0, 0],
                      "209": ["Shadowfang Keep", 33, 0, 16, 4, 0]},
             "dng": {"1337": ["Uldaman", 3, [1418, 446, 121, 1418, 652, 435]],
@@ -400,6 +404,10 @@ class ForeverDBTests(unittest.TestCase):
 
     def test_tie_goes_to_the_capital(self):
         self.assertEqual(self.fdb().position("c", 10278), {"map": 1456, "x": 39.4, "y": 56.7, "spawns": 1})
+
+    def test_no_capital_on_another_continent(self):
+        # Krusk: one point each in Alterac, Hillsbrad (Eastern Kingdoms) and Orgrimmar (Kalimdor, an artifact).
+        self.assertEqual(self.fdb().position("c", 2229)["map"], 1416)
 
     def test_more_spawns_still_win(self):
         self.assertEqual(self.fdb().position("c", 1)["map"], 1412)

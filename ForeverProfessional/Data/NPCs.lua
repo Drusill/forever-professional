@@ -339,7 +339,7 @@ ns.Data.NPCs = {
     [2191] = { name = "Licillin", map = 1439, x = 45.7, y = 36.4 },
     [2192] = { name = "Firecaller Radison", map = 1439, x = 38.7, y = 87.6 },
     [2216] = { name = "Apothecary Lydon", sub = "Royal Apothecary Society", faction = "H", map = 1416, x = 60.1, y = 80.7 },
-    [2229] = { name = "Krusk", faction = "H", map = 1454, x = 75, y = 34.2 },
+    [2229] = { name = "Krusk", faction = "H", map = 1416, x = 62.2, y = 82.5 },
     [2242] = { name = "Syndicate Spy", map = 1416, x = 64.2, y = 41.6 },
     [2243] = { name = "Syndicate Sentry", map = 1416, x = 51.9, y = 30.6 },
     [2246] = { name = "Syndicate Assassin", map = 1416, x = 38.4, y = 14.6 },
