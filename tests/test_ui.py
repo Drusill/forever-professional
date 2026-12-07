@@ -372,6 +372,64 @@ class ResizeTest(unittest.TestCase):
         self.assertEqual(size("{}"), (1040, 640))
 
 
+class ListCollapseTest(unittest.TestCase):
+    def setUp(self, setup=LEARNED):
+        self.a = open_addon(setup)
+        self.UI = self.a.ns.UI
+        self.ns = self.a.ns
+
+    def test_list_collapse(self):
+        detail_before = self.UI.DetailPanelWidth()
+        self.a.call(self.UI.listCollapseButton, "Click")
+        self.assertTrue(self.ns.db.listCollapsed)
+        self.assertEqual(self.UI.ListWidth(), self.UI.LIST_STRIP_W)
+        self.assertEqual(self.UI.frame.listPanel.width, self.UI.LIST_STRIP_W)
+        self.assertGreater(self.UI.DetailPanelWidth(), detail_before)
+        self.assertEqual(self.UI.frame.detailPanel.width, self.UI.DetailPanelWidth())
+        self.assertFalse(self.UI.frame.bar.shown)
+        self.assertFalse(self.UI.frame.listBody.shown)
+        self.assertTrue(self.UI.listExpandButton.shown)
+        self.a.call(self.UI.listExpandButton, "Click")
+        self.assertFalse(self.ns.db.listCollapsed)
+        self.assertTrue(self.UI.frame.bar.shown)
+        self.assertTrue(self.UI.frame.listBody.shown)
+        self.assertFalse(self.UI.listExpandButton.shown)
+        self.assertEqual(self.UI.ListWidth(900), 380)
+
+    def test_hidden_list_keeps_a_positive_width(self):
+        self.UI.SetListCollapsed(True)
+        self.assertGreater(self.UI.list.child.width, 0)
+        self.setUp("ForeverProfessionalDB = { listCollapsed = true }; " + LEARNED)
+        self.assertGreater(self.UI.list.child.width, 0)
+
+    def test_chevrons_point_the_way_they_move(self):
+        # The texture points right at rotation 0 (as the list's collapsed headers); pi turns it to the left.
+        self.assertAlmostEqual(self.UI.listCollapseButton.icon.rotation, math.pi)
+        self.assertEqual(self.UI.listExpandButton.icon.rotation, 0)
+
+    def test_strip_hides_toolbar_edge(self):
+        self.UI.SetListCollapsed(True)
+        self.assertFalse(self.UI.frame.bar.edge.shown)
+        self.UI.SetListCollapsed(False)
+        self.assertTrue(self.UI.frame.bar.edge.shown)
+
+    def test_list_collapse_saved(self):
+        self.setUp("ForeverProfessionalDB = { listCollapsed = true }; " + LEARNED)
+        self.assertEqual(self.UI.ListWidth(), self.UI.LIST_STRIP_W)
+        self.assertFalse(self.UI.frame.bar.shown)
+        self.assertTrue(self.UI.listExpandButton.shown)
+
+    def test_selecting_a_recipe_keeps_list_collapsed(self):
+        self.UI.SetListCollapsed(True)
+        self.UI.SelectRecipe(2329)
+        self.assertTrue(self.ns.db.listCollapsed)
+        self.assertEqual(self.UI.ListWidth(), self.UI.LIST_STRIP_W)
+
+    def test_collapse_button_tooltips(self):
+        self.a.g.enter(self.UI.listCollapseButton)
+        self.assertIn(self.a.ns.L.LIST_HIDE, [plain(l) for l in lua_list(self.a.g.GameTooltip.lines)])
+
+
 DRU_ROGUE = "Player-1-0000000B"
 
 

@@ -280,6 +280,7 @@ end
 -- Header ------------------------------------------------------------------------------------------
 
 local STAT_W = 150
+local OPTIONS_ICON = "Interface\\Buttons\\UI-OptionsButton"   -- the client's gear
 
 local function CreateStat(header, label)
     local s = {}
@@ -325,13 +326,16 @@ local function CreateHeader(f)
     h.name:SetPoint("LEFT", h.icon, "RIGHT", 10, 0)
     h.name:SetJustifyH("LEFT")
 
-    -- Right to left: close button, character selector, recipes, skill.
+    -- Right to left: close button, options gear, character selector, recipes, skill.
     f.close = CreateFrame("Button", "ForeverProfessionalFrameClose", h, "UIPanelCloseButton")
     f.close:SetPoint("RIGHT", h, "RIGHT", -6, 0)
     f.close:SetScript("OnClick", function() UI.Hide() end)
 
+    UI.optionsButton = UI.CreateIconButton(h, OPTIONS_ICON, L.OPTIONS_BUTTON, function() UI.ToggleOptions() end)
+    UI.optionsButton:SetPoint("RIGHT", f.close, "LEFT", -2, 0)
+
     UI.charButton = UI.CreateCharButton(h)
-    UI.charButton:SetPoint("RIGHT", f.close, "LEFT", -6, 0)
+    UI.charButton:SetPoint("RIGHT", UI.optionsButton, "LEFT", -6, 0)
 
     local recipes = CreateStat(h, L.RECIPES)
     h.recipesLabel, h.recipesText = recipes.label, recipes.value
@@ -350,6 +354,12 @@ local function CreateHeader(f)
     h.notLearned:SetPoint("LEFT", h.skillBar, "LEFT", 0, 0)
     h.notLearned:SetText(L.NOT_LEARNED_PROF)
     h.notLearned:Hide()
+
+    -- Tracked recipes (UI/Tracked.lua), left of the Skill stat, centred on the header.
+    if UI.CreateTrackedButton then
+        UI.headerTracked = UI.CreateTrackedButton(h)
+        UI.headerTracked:SetPoint("RIGHT", h.skillBar, "LEFT", -16, 9)
+    end
     return h
 end
 
@@ -359,6 +369,7 @@ function UI.RefreshHeader()
     local theme = UI.Theme(line)
     h.icon:SetTexture(PROFESSION_ICONS[line] or "Interface\\Icons\\INV_Misc_QuestionMark")
     h.name:SetText(UI.ProfessionName(line))
+    if UI.RefreshTrackedButton then UI.RefreshTrackedButton() end
     local r, g, b = Hex(theme.accent)
     if not (CreateColor and pcall(h.glow.SetGradient, h.glow, "HORIZONTAL",
             CreateColor(r, g, b, 0.22), CreateColor(r, g, b, 0))) then
@@ -609,8 +620,12 @@ local function CreateToolbar(panel)
 
     -- Two rows. Top: the search box takes the width, the Filters button at its right.
     -- Bottom: All / Learned / Missing at the left, collapse all and expand all at the right.
+    -- The chevron at the far right hides the list (pointing left); the strip left behind shows it again.
+    UI.listCollapseButton = UI.CreateIconButton(bar, CHEVRON, L.LIST_HIDE, function() UI.SetListCollapsed(true) end)
+    UI.listCollapseButton:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    UI.listCollapseButton.icon:SetRotation(math.pi)   -- the texture points right at 0: pi points left
     UI.filterButton = UI.CreateToggleButton(bar, L.FILTERS, function() UI.ToggleFilterMenu() end)
-    UI.filterButton:SetPoint("TOPRIGHT", bar, "TOPRIGHT", 0, 0)
+    UI.filterButton:SetPoint("RIGHT", UI.listCollapseButton, "LEFT", -4, 0)
     UI.filterMenu = CreateFilterMenu(UI.frame, UI.filterButton)
 
     UI.filterControl = UI.CreateSegmented(bar, {
@@ -716,6 +731,10 @@ function UI.Create()
     listBody:SetPoint("BOTTOMRIGHT", 0, 0)
     f.listBody = listBody
     UI.CreateList(listBody)
+    UI.listExpandButton = UI.CreateIconButton(listPanel, CHEVRON, L.LIST_SHOW, function() UI.SetListCollapsed(false) end)
+    UI.listExpandButton:SetPoint("TOP", listPanel, "TOP", 0, -6)
+    UI.listExpandButton.icon:SetRotation(0)
+    UI.ShowListParts()
 
     -- Right: detail pane (placed and sized by UI.Layout)
     local detail = UI.Panel(f)
@@ -777,7 +796,11 @@ function UI.Width()
 end
 
 -- The list's share of the width right of the rail, within its bounds; the detail pane gets the rest.
+-- Collapsed, the list is a strip holding only the chevron that brings it back.
+UI.LIST_STRIP_W = 24
+
 function UI.ListWidth(frameWidth)
+    if ns.Setting("listCollapsed") then return UI.LIST_STRIP_W end
     local avail = (frameWidth or UI.Width()) - UI.RAIL_W - 3 * UI.GAP
     return Clamp(math.floor(avail * LIST_SHARE), LIST_MIN, LIST_MAX)
 end
@@ -808,11 +831,30 @@ function UI.Layout()
     if not (f and f.listPanel) then return end
     local listW = UI.ListWidth(UI.Width())
     f.listPanel:SetWidth(listW)
-    if UI.list then UI.list.child:SetWidth(listW - 34) end
+    if UI.list then UI.list.child:SetWidth(math.max(1, listW - 34)) end
     UI.PlaceDetailPanel()
     if UI.RelayoutList then UI.RelayoutList() end
     if UI.LayoutDetail then UI.LayoutDetail() end
     if UI.LayoutCalculator then UI.LayoutCalculator() end
+end
+
+-- Hide or show the recipe list (saved); only the player's clicks change it.
+function UI.ShowListParts()
+    local f = UI.frame
+    if not (f and f.listPanel) then return end
+    local collapsed = ns.Setting("listCollapsed") and true or false
+    f.bar:SetShown(not collapsed)
+    f.bar.edge:SetShown(not collapsed)   -- drawn on the list panel, under the toolbar
+    f.listBody:SetShown(not collapsed)
+    UI.listExpandButton:SetShown(collapsed)
+end
+
+function UI.SetListCollapsed(collapsed)
+    if not ns.db then return end
+    ns.db.listCollapsed = collapsed and true or false
+    if collapsed then UI.CloseFilterMenu() end
+    UI.ShowListParts()
+    UI.Layout()
 end
 
 -- State changes ------------------------------------------------------------------------------

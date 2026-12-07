@@ -525,6 +525,87 @@ local function PickQuest(qids, faction)
     return M.QuestName(qids[1]) .. (side and (M.SEP .. side) or "")
 end
 
+-- Capital cities' maps (as tools/fpdata/foreverdb.py's CAPITAL_MAPS): their trainers are listed first,
+-- since that's where players train.
+local CAPITAL_MAPS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+
+-- The trainers of a recipe that a character of `faction` can use: capital cities first, then by zone
+-- name, then name; an NPC whose zone isn't known comes last. Each NPC once.
+function M.Trainers(rec, faction)
+    local out, keys = {}, {}
+    for _, id in ipairs(rec.trainers or {}) do
+        if not keys[id] and M.Usable(id, faction) then
+            local npc = ns.Data.NPCs and ns.Data.NPCs[id]
+            keys[id] = { capital = npc and CAPITAL_MAPS[npc.map] or false, zone = M.ZoneName(npc), name = M.NPCName(id) }
+            out[#out + 1] = id
+        end
+    end
+    table.sort(out, function(a, b)
+        local ka, kb = keys[a], keys[b]
+        if ka.capital ~= kb.capital then return ka.capital end
+        if (ka.zone == nil) ~= (kb.zone == nil) then return kb.zone == nil end
+        if ka.zone ~= kb.zone then return ka.zone < kb.zone end
+        if ka.name ~= kb.name then return ka.name < kb.name end
+        return a < b
+    end)
+    return out
+end
+
+-- The recipe's only trainer usable by `faction`, or nil when there are none or several. Cheap enough
+-- for every row: no zone lookups, no sorting.
+local function OnlyTrainer(rec, faction)
+    local only
+    for _, id in ipairs(rec.trainers or {}) do
+        if id ~= only and M.Usable(id, faction) then
+            if only then return nil end
+            only = id
+        end
+    end
+    return only
+end
+
+local lineOf  -- [rec] = skill line, built on first use (the baked recipes don't move after load)
+
+local function LineOf(rec)
+    if not lineOf then
+        lineOf = setmetatable({}, { __mode = "k" })
+        for line, recipes in pairs(ns.Data.Recipes or {}) do
+            for _, r in pairs(recipes) do lineOf[r] = line end
+        end
+    end
+    return lineOf[rec]
+end
+
+-- A trainer list that goes past this learn level is a full city trainer's (Expert or higher): its not
+-- teaching a recipe above its range still says the recipe comes from somewhere special. Journeyman
+-- lists stop around 50.
+local EXPERT_LIST = 125
+
+-- Is `only`, the one trainer of the recipe `faction` can use, really the one to visit? Only when the
+-- data knows another trainer of the profession that `faction` can use, whose list covers the recipe's
+-- level: it starts at or below it, and reaches it or goes past EXPERT_LIST. Trainer lists are complete
+-- (harvested or checked by hand), so that trainer doesn't teach it. A Journeyman's list proves nothing
+-- about a level-200 recipe, nor a Weaponsmith's (210-235) about a level-15 one. Otherwise the data may
+-- just be missing the nearer trainers (the Linen recipes once named only Meilosh, in Felwood).
+local function OnlyIsEvident(rec, only, faction)
+    local line = LineOf(rec)
+    local lo, hi = {}, {}  -- learn range of each other usable trainer's list
+    for _, r in pairs(line and ns.Data.Recipes[line] or {}) do
+        local learn = r.learn or 0
+        for _, id in ipairs(r.trainers or {}) do
+            if id ~= only and M.Usable(id, faction) then
+                lo[id] = math.min(lo[id] or learn, learn)
+                hi[id] = math.max(hi[id] or learn, learn)
+            end
+        end
+    end
+    local learn = rec.learn or 0
+    for id, low in pairs(lo) do
+        if low <= learn and (learn <= hi[id] or hi[id] >= EXPERT_LIST) then return true end
+    end
+    return false
+end
+
 local function ContainerName(itemID)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
     return name or L.A_CONTAINER
@@ -536,6 +617,9 @@ local function PrimaryText(rec, t, faction)
     if t == "crafted" then return L.SRC_CRAFTED end
     if t == "worldObject" then return L.SRC_WORLDOBJECT end
     if t == "trainer" then
+        -- One trainer to visit: name it, so single-trainer recipes stand out in the list.
+        local only = OnlyTrainer(rec, faction)
+        if only and OnlyIsEvident(rec, only, faction) then return L.ROW_TRAINER:format(NPCWhere(only)) end
         return rec.trainer and L.ROW_TRAINER:format(M.Money(rec.trainer)) or L.SRC_TRAINER
     end
     if t == "vendor" then
@@ -579,9 +663,12 @@ end
 -- Source cards ---------------------------------------------------------------------------
 -- The detail pane's "Where to get it":
 --   { teach = {itemID...}, cards = {card...}, requirements = {string...}, notes = {string...} }
---   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean }
+--   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean,
+--            hint = boolean (a dimmed note, not a source) }
 -- Cards follow PRIMARY_ORDER (easiest first); vendors and quests list what `faction` can use first,
--- drops keep data order (best chance first).
+-- drops keep data order (best chance first). Trainers: only those `faction` can use, capitals first,
+-- then by zone; with none known, one plain "Trainer" card; with one that may not be the only one, a
+-- hint card after it.
 
 -- Join the non-empty arguments with M.SEP.
 local function JoinSep(...)
@@ -608,16 +695,23 @@ local function ZoneAt(rec)
     return zone and (zone .. Coords(rec)) or nil
 end
 
-local function NPCCard(kind, npcID, rate)
+-- A vendor, drop or trainer card. `lead` starts the detail line: a drop rate or a training cost.
+local function NPCCard(kind, npcID, lead)
     local npc = ns.Data.NPCs and ns.Data.NPCs[npcID]
     local name = M.NPCName(npcID)
     local title = (npc and npc.sub) and (name .. " <" .. npc.sub .. ">") or name
     -- The faction tag only means something for friendly NPCs; on a mob it says who it's friendly to.
     local tag = kind == "vendor" and npc and FACTION_TAG[npc.faction] or nil
+    local waypoint = Waypoint(npc, name)
+    if not waypoint and kind == "trainer" and npc and npc.instance then
+        -- A trainer inside a dungeon: the pin goes to the dungeon's entrance.
+        local entrance = ns.Data.Instances and ns.Data.Instances[npc.instance]
+        waypoint = Waypoint(entrance, L.ENTRANCE:format(M.ZoneName(npc) or L.DUNGEON))
+    end
     return {
         type = kind, title = title,
-        detail = JoinSep(rate, tag, ZoneAt(npc)),
-        waypoint = Waypoint(npc, name),
+        detail = JoinSep(lead, tag, ZoneAt(npc)),
+        waypoint = waypoint,
         instance = (npc and npc.instance and not npc.map) and true or false,
     }
 end
@@ -640,7 +734,18 @@ function M.SourceCards(rec, faction)
 
     if Has(src, "auto") then Add({ type = "auto", title = L.SRC_AUTO }) end
     if rec.trainer or Has(src, "trainer") then
-        Add({ type = "trainer", title = L.SRC_TRAINER, detail = rec.trainer and M.Money(rec.trainer) or nil })
+        -- One card per trainer the character can use; never name a trainer the data doesn't know.
+        local cost = rec.trainer and M.Money(rec.trainer) or nil
+        local trainers = M.Trainers(rec, faction)
+        for _, id in ipairs(trainers) do Add(NPCCard("trainer", id, cost)) end
+        if #trainers == 0 then
+            Add({ type = "trainer", title = L.SRC_TRAINER, detail = cost })
+        elseif #trainers == 1 and not OnlyIsEvident(rec, trainers[1], faction) then
+            -- The only trainer known may not be the only one: say so, dimmed (UI/Detail.lua).
+            local prof = ns.Data.Professions and ns.Data.Professions[LineOf(rec)]
+            Add({ type = "trainer", title = L.OTHER_TRAINERS, hint = true,
+                  detail = prof and L.OTHER_TRAINERS_HINT:format(prof.name) or nil })
+        end
     end
     for _, id in ipairs(UsableFirst(rec.vendors or {}, function(id) return M.Usable(id, faction) end)) do
         Add(NPCCard("vendor", id))
@@ -748,6 +853,120 @@ function M.Reagents(spellID)
     return out
 end
 
+-- The distinct item IDs a recipe uses, every reagent of every slot (alternatives too), in slot order; nil
+-- without a schematic. For the "Used in" index: it reads a schematic already in M.schematics, else asks the
+-- client without caching the table, so a full index doesn't keep every recipe's schematic in memory.
+-- Fills out[1..n] with the distinct item IDs and returns n, or nil without a schematic. `seen[id] == mark`
+-- means already listed, so the index can reuse one `out` and one `seen` for every recipe instead of making
+-- two tables per recipe.
+local function FillReagentItems(spellID, out, seen, mark)
+    local s = M.schematics[spellID]
+    if s == false then return nil end
+    if s == nil then
+        if not (C_TradeSkillUI and C_TradeSkillUI.GetRecipeSchematic) then return nil end
+        local ok, res = pcall(C_TradeSkillUI.GetRecipeSchematic, spellID, false)
+        s = ok and res or nil
+        if not s then return nil end
+    end
+    local n = 0
+    for _, slot in ipairs(s.reagentSlotSchematics or {}) do
+        for _, r in ipairs(slot.reagents or {}) do
+            local id = r.itemID
+            if id and seen[id] ~= mark then
+                seen[id] = mark
+                n = n + 1
+                out[n] = id
+            end
+        end
+    end
+    return n
+end
+
+function M.ReagentItems(spellID)
+    local out = {}
+    local n = FillReagentItems(spellID, out, {}, true)
+    return n and out or nil
+end
+
+-- Reverse reagent index: item -> the recipes that use it. Built in batches (Step(n) reads n recipes), so a
+-- caller can spread the ~2,000 client calls over frames. Frame-free: UsedIn.lua drives it.
+-- Recipes are read by line, then the skill they're learned at, then spell ID, so each item's list is in
+-- that order as it fills and never needs sorting. Each item keeps one flat { line, spellID, line,
+-- spellID... } array: a table per entry would cost about four times the memory.
+
+local UsedInIndex = {}
+UsedInIndex.__index = UsedInIndex
+
+function M.NewUsedInIndex()
+    local b = setmetatable({ lines = {}, spells = {}, pos = 1, index = {}, out = {}, seen = {},
+        read = 0, missing = 0, items = 0, entries = 0, done = false }, UsedInIndex)
+    local lines = {}
+    for line in pairs(ns.Data.Recipes or {}) do lines[#lines + 1] = line end
+    table.sort(lines)
+    -- Each recipe sorts by one number, learn * span + spellID (span is above every spell ID of the line), so
+    -- table.sort compares numbers itself instead of calling a Lua comparator ~20,000 times: that sort was the
+    -- slowest frame of the build in game (10 ms).
+    for _, line in ipairs(lines) do
+        local recipes, keys, span = ns.Data.Recipes[line], {}, 1
+        for spellID in pairs(recipes) do
+            if spellID >= span then span = spellID + 1 end
+        end
+        for spellID, rec in pairs(recipes) do keys[#keys + 1] = (rec.learn or 0) * span + spellID end
+        table.sort(keys)
+        for _, key in ipairs(keys) do
+            b.lines[#b.lines + 1], b.spells[#b.spells + 1] = line, key % span
+        end
+    end
+    b.total = #b.spells
+    return b
+end
+
+-- Read up to n more recipes. Returns true once every recipe is read. `last` is the last spell read.
+function UsedInIndex:Step(n)
+    if self.done then return true end
+    local last = math.min(self.pos + n - 1, self.total)
+    local out, seen = self.out, self.seen
+    for i = self.pos, last do
+        local line, spellID = self.lines[i], self.spells[i]
+        local count = FillReagentItems(spellID, out, seen, i)
+        self.read = self.read + 1
+        self.last = spellID
+        if not count then
+            self.missing = self.missing + 1
+        else
+            for k = 1, count do
+                local item = out[k]
+                local list = self.index[item]
+                if not list then
+                    list = {}
+                    self.index[item] = list
+                    self.items = self.items + 1
+                end
+                list[#list + 1] = line
+                list[#list + 1] = spellID
+                self.entries = self.entries + 1
+            end
+        end
+    end
+    self.pos = last + 1
+    if self.pos > self.total then
+        self.done = true
+        self.lines, self.spells, self.out, self.seen = nil, nil, nil, nil
+    end
+    return self.done
+end
+
+function UsedInIndex:Done() return self.done end
+
+-- { {line, spellID}... } (a new list each call) or nil. Complete only once Done().
+function UsedInIndex:Lookup(itemID)
+    local flat = itemID and self.index[itemID]
+    if not flat then return nil end
+    local out = {}
+    for i = 1, #flat, 2 do out[#out + 1] = { line = flat[i], spellID = flat[i + 1] } end
+    return out
+end
+
 -- Reverse index: item -> the recipes that create it, across every profession ------------------------
 
 local creating   -- [itemID] = { {line, spellID}... }, each sorted by spell ID; built on first use
@@ -779,6 +998,11 @@ function M.Yield(rec)
     return 1
 end
 
+-- Whether a craft makes more than one item, or a range: then a quantity can mean crafts or items.
+function M.MakesSeveral(rec)
+    return rec ~= nil and rec.creates ~= nil and (M.Yield(rec) > 1 or type(rec.count) == "table")
+end
+
 -- Whole crafts needed for `items` of the output.
 function M.CraftsFor(rec, items)
     if not items or items <= 0 then return 0 end
@@ -789,12 +1013,14 @@ end
 -- M.PlanMaterials(roots, ctx) turns recipes and craft counts into totals across crafted intermediates.
 --   roots = { {spellID, line, crafts}... }
 --   ctx   = { reagents = fn(spellID) -> {{item, count}...}|nil, have = fn(itemID) -> n (optional),
+--             bags = fn(itemID) -> n (optional, the bags' part of have; the rest is the bank),
 --             knownBy = fn(line, spellID) -> {me, alts = {key...}}, mode = fn(itemID) -> "craft"|"buy"|nil }
 -- Pass 1 decides each item once, depth first: raw (nothing creates it), craft (with which recipe) or buy.
 -- A maker is usable when its reagents can be read and none of them is on the current path (the items being
 -- crafted above it, and the root's output), so no item is ever crafted inside its own subtree. Crafting is
--- the default when someone knows a usable maker; ctx.mode overrides it. Makers rank: known by me, by an alt,
--- lowest learn skill, spell ID.
+-- the default (kept in node.default) when someone knows a usable maker; ctx.mode overrides it. Makers
+-- rank: known by me, by an alt, lowest learn skill, spell ID. An item that would need itself is bought
+-- whatever ctx.mode says; its node.mode still shows the choice saved for other plans.
 -- Then every item gets a level, its longest distance from a root, so it sits deeper than all its users.
 -- Pass 2 sums needs level by level, subtracts what's in the bags once per item and rounds to whole crafts
 -- on the total.
@@ -862,6 +1088,7 @@ function M.PlanMaterials(roots, ctx)
         items[itemID] = node
         if onPath[itemID] then   -- a root's own output among its reagents
             node.kind, node.cycle, node.switchable = "buy", true, false
+            node.mode = Mode(itemID)
             return
         end
         if not M.RecipesCreating(itemID) then
@@ -873,7 +1100,8 @@ function M.PlanMaterials(roots, ctx)
         local usable, cycled = Makers(itemID)
         local best = usable[1]
         node.known = best and best.known or NOBODY
-        local want = node.mode or ((best and KnownRank(best.known) < 3) and "craft" or "buy")
+        node.default = (best and KnownRank(best.known) < 3) and "craft" or "buy"
+        local want = node.mode or node.default
         if want == "craft" and best then
             node.kind, node.spellID, node.line = "craft", best.spellID, best.line
             node.yield, node.reagents = M.Yield(best.rec), best.reagents
@@ -942,6 +1170,8 @@ function M.PlanMaterials(roots, ctx)
     for _, id in ipairs(order) do
         local n = items[id]
         n.have = (ctx.have and ctx.have(id)) or 0
+        n.bags = ctx.bags and math.min(ctx.bags(id) or 0, n.have) or n.have
+        n.bank = n.have - n.bags
         n.net = math.max(0, n.need - n.have)
         if n.kind == "craft" then
             n.crafts = math.ceil(n.net / n.yield)
@@ -989,8 +1219,19 @@ function M.PlanMaterials(roots, ctx)
     return plan
 end
 
+-- What happens to a plan item: "craft" or "buy" with how many, or "covered" (inventory has all it needs).
+function M.PlanVerdict(n)
+    if n.kind == "craft" then
+        if (n.crafts or 0) > 0 then return "craft", n.crafts end
+    elseif (n.buy or 0) > 0 then
+        return "buy", n.buy
+    end
+    return "covered", 0
+end
+
 -- The reagent tree for display: per root, each branch's own amounts before inventory. Stops after
--- M.PLAN_TREE_MAX nodes, ending the list where it stopped with { more = true }.
+-- M.PLAN_TREE_MAX nodes, ending the list where it stopped with { more = true }; every root after that
+-- gets the same marker, so no root looks as if it needed nothing.
 M.PLAN_TREE_MAX = 400
 
 function M.PlanTree(plan)
@@ -1018,8 +1259,76 @@ function M.PlanTree(plan)
     local trees = {}
     for i, root in ipairs(plan.roots) do
         count = count + 1
+        capped = false
         trees[i] = { item = root.item, spellID = root.spellID, count = root.crafts,
             children = Children(root.reagents, root.crafts) }
     end
     return trees
+end
+
+-- Plan export ----------------------------------------------------------------------------------------
+-- names = { item = fn(itemID), recipe = fn(spellID), crafter = fn(known), profession = fn(line) }, each
+-- returning plain text: the export is pasted outside the game, so it carries no escape codes.
+
+-- The plan as text: the header lines, the shopping list with have / need, then the craft steps.
+function M.ExportText(plan, header, names)
+    local out = {}
+    local function Add(line) out[#out + 1] = line end
+    for _, line in ipairs(header) do Add(line) end
+    Add("")
+    Add(L.CALC_SHOPPING)
+    local toBuy = 0
+    for _, e in ipairs(plan.shopping) do if e.buy > 0 then toBuy = toBuy + 1 end end
+    if toBuy == 0 then Add(L.CALC_HAVE_ALL) end   -- like the panel, above the have / need lines
+    for _, e in ipairs(plan.shopping) do
+        local name = names.item(e.item)
+        if e.buy > 0 then Add(L.EXPORT_BUY:format(name, e.buy, e.have, e.need))
+        else Add(L.EXPORT_HAVE:format(name, e.have, e.need)) end
+    end
+    Add("")
+    Add(L.CALC_STEPS)
+    for i, st in ipairs(plan.steps) do
+        local label = st.item and names.item(st.item) or names.recipe(st.spellID)
+        local crafter, profession = names.crafter(st.known), names.profession(st.line) or ""
+        local who = profession ~= "" and L.EXPORT_WHO:format(profession, crafter) or crafter
+        Add(L.EXPORT_STEP:format(i, label, st.crafts, who))
+    end
+    return table.concat(out, "\n")
+end
+
+-- What's left to buy, for a shopping list: { {name, quantity}... } in shopping order.
+function M.ExportSearches(plan, names)
+    local out = {}
+    for _, e in ipairs(plan.shopping) do
+        if e.buy > 0 then out[#out + 1] = { name = names.item(e.item), quantity = e.buy } end
+    end
+    return out
+end
+
+-- Each root's own share of every item, before inventory: [itemID] = { {root = i, need}... } in root order.
+-- Uses the plan's choices (what's crafted, by which recipe) and rounds crafted items per root, so a
+-- multi-output item's shares can add up to a little more than the plan's combined need.
+function M.PlanShares(plan)
+    local shares = {}
+    for i, root in ipairs(plan.roots) do
+        local need = {}
+        for _, x in ipairs(root.reagents or {}) do
+            need[x.item] = (need[x.item] or 0) + root.crafts * x.count
+        end
+        for _, id in ipairs(plan.order or {}) do
+            local n, s = plan.items[id], need[id]
+            if s and s > 0 then
+                local list = shares[id] or {}
+                list[#list + 1] = { root = i, need = s }
+                shares[id] = list
+                if n.kind == "craft" then
+                    local crafts = math.ceil(s / n.yield)
+                    for _, x in ipairs(n.reagents) do
+                        need[x.item] = (need[x.item] or 0) + crafts * x.count
+                    end
+                end
+            end
+        end
+    end
+    return shares
 end

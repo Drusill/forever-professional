@@ -1,5 +1,6 @@
 """Materials calculator: reagent reading, the reverse index and the material plan in Model.lua, the player's
 plan context in Characters.lua, and the calculator panel."""
+import math
 import sys
 import pathlib
 import unittest
@@ -66,6 +67,12 @@ class ReagentsTest(unittest.TestCase):
     def test_reagents_missing(self):
         self.assertIsNone(self.M.Reagents(999999))
 
+    def test_reagents_first_of_slot(self):
+        # Pinned: a slot with alternatives gives only its first reagent (the "Used in" index reads them all).
+        self.a.run("mock.schematics[3932] = { {2589, 2, 2592} }")
+        self.M.schematics[3932] = None
+        self.assertEqual(pairs(self.M.Reagents(3932)), [(2589, 2)])
+
     def test_schematic_cached(self):
         before = self.a.mock.schematicCalls or 0
         self.M.Reagents(3926)
@@ -131,17 +138,19 @@ KNOWN = {3922: ["me"], 3926: ["me"], 3932: ["me"],
          2657: [MINA], 2659: [MINA], 3304: [MINA], 3307: [MINA], 3308: [MINA]}
 
 
-def lua_ctx(a, known=None, have=None, modes=None):
+def lua_ctx(a, known=None, have=None, modes=None, bags=None):
     """A plan context built by hand: reagents from the mock, the rest from Python dicts."""
     known = KNOWN if known is None else known
     known_src = ", ".join("[%d] = { %s }" % (s, ", ".join('"%s"' % k for k in ks)) for s, ks in known.items())
     have_src = ", ".join("[%d] = %d" % kv for kv in (have or {}).items())
     modes_src = ", ".join('[%d] = "%s"' % kv for kv in (modes or {}).items())
+    bags_src = ", ".join("[%d] = %d" % kv for kv in (bags or {}).items())
     return a.run("""
-        local known, have, modes = { %s }, { %s }, { %s }
+        local known, have, modes, bags = { %s }, { %s }, { %s }, { %s }
         return {
             reagents = _ns.Model.Reagents,
             have = function(id) return have[id] or 0 end,
+            bags = function(id) return bags[id] or 0 end,
             knownBy = function(line, id)
                 local out = { me = false, alts = {} }
                 for _, k in ipairs(known[id] or {}) do
@@ -150,7 +159,7 @@ def lua_ctx(a, known=None, have=None, modes=None):
                 return out
             end,
             mode = function(id) return modes[id] end,
-        }""" % (known_src, have_src, modes_src))
+        }""" % (known_src, have_src, modes_src, bags_src))
 
 
 def run_plan(a, roots, ctx):
@@ -396,6 +405,39 @@ class OutputTest(PlanBase):
         self.assertEqual(more, 1)
         self.assertEqual(p["items"][2770].need, 6)   # totals still complete
 
+    def test_tree_cap_marks_later_roots(self):
+        # A root drawn after the cap still says its reagents were cut, instead of showing none.
+        self.a.run("_ns.Model.PLAN_TREE_MAX = 5")
+        try:
+            p = self.plan([(3932, 1), (3938, 1)])
+        finally:
+            self.a.run("_ns.Model.PLAN_TREE_MAX = 400")
+        later = lua_list(p.tree[2].children)
+        self.assertEqual(len(later), 1)
+        self.assertTrue(later[0].more)
+
+    def test_bags_and_bank_split(self):
+        n = self.plan([(3932, 1)], have={2770: 5}, bags={2770: 2})["items"][2770]
+        self.assertEqual((n.bags, n.bank, n.have), (2, 3, 5))
+
+    def test_default_choice(self):
+        p = self.plan([(3932, 1)])
+        self.assertEqual(p["items"][2840].default, "craft")   # Mina smelts copper
+        self.assertIsNone(p["items"][2770].default)           # raw
+        p = self.plan([(3932, 1)], modes={2840: "buy"})
+        self.assertEqual(p["items"][2840].default, "craft")   # a saved choice doesn't move the default
+        self.assertEqual(p["items"][2840].kind, "buy")
+
+    def test_verdict(self):
+        V = self.M.PlanVerdict
+        p = self.plan([(3932, 1)])
+        self.assertEqual(V(p["items"][2840]), ("craft", 6))
+        self.assertEqual(V(p["items"][2770]), ("buy", 6))
+        p = self.plan([(3932, 1)], have={2770: 6})
+        self.assertEqual(V(p["items"][2770]), ("covered", 0))
+        p = self.plan([(3932, 1)], have={4363: 1})
+        self.assertEqual(V(p["items"][4363]), ("covered", 0))
+
 
 class ContextTest(unittest.TestCase):
     def setUp(self, setup=CALC):
@@ -422,6 +464,12 @@ class ContextTest(unittest.TestCase):
         self.a.run("mock.bags[4359] = 1; mock.bank[4359] = 2")
         n = self.plan()["items"][4359]
         self.assertEqual((n.have, n.crafts), (3, 1))
+
+    def test_context_bags_excludes_bank(self):
+        self.a.run("mock.bags[2770] = 2; mock.bank[2770] = 3")
+        self.assertEqual(self.ns.PlanContext().bags(2770), 2)
+        n = self.plan()["items"][2770]
+        self.assertEqual((n.bags, n.bank), (2, 3))
 
     def test_set_craft_mode(self):
         self.ns.SetCraftMode(2840, "buy")
@@ -487,11 +535,19 @@ class PanelBase(unittest.TestCase):
     def rows(self, kind):
         return [r for r in lua_list(self.c.rendered) if r.kind == kind]
 
-    def shop(self):
-        return [(r.item, r.need, r.have, r.buy) for r in self.rows("shop")]
+    def items(self):
+        return self.rows("item")
 
-    def tab_count(self, key):
-        return self.c.tabs.buttons[key].count.text
+    def row(self, kind, item):
+        return next(r for r in self.rows(kind) if r.item == item)
+
+    def nums(self, item):
+        """Need, have and the Plan count of an item's row."""
+        r = self.row("item", item)
+        return r.need, r.have, r.count
+
+    def tooltip(self):
+        return [plain(l) for l in lua_list(self.a.g.GameTooltip.lines)]
 
 
 class PanelTest(PanelBase):
@@ -500,7 +556,6 @@ class PanelTest(PanelBase):
         self.assertTrue(self.c.shown)
         self.assertEqual(self.c.spellID, 3932)
         self.assertEqual(self.c.title.text, "Spell 3932")
-        self.assertEqual(self.c.tab, "shopping")
         self.assertEqual(self.c.qty.text, "1")
 
     def test_who(self):
@@ -511,18 +566,19 @@ class PanelTest(PanelBase):
         self.assertEqual(plain(self.c.who.text), "Who: Nobody")
 
     def test_shopping_rows(self):
-        self.assertEqual(self.shop(), [(2589, 2, 0, 2), (2592, 1, 0, 1), (2770, 6, 0, 6), (2771, 1, 0, 1)])
-        self.assertEqual(self.tab_count("shopping"), "4")
+        self.assertEqual([(i, self.nums(i)) for i in (2589, 2592, 2770, 2771)],
+                         [(2589, (2, 0, 2)), (2592, (1, 0, 1)), (2770, (6, 0, 6)), (2771, (1, 0, 1))])
+        self.assertTrue(plain(self.c.footer.text).startswith("To buy (4): "))
 
     def test_quantity(self):
         self.UI.SetCalcQuantity(10)
         self.assertEqual(self.c.qty.text, "10")
-        self.assertIn((2770, 55, 0, 55), self.shop())
+        self.assertEqual(self.nums(2770), (55, 0, 55))
         self.a.call(self.c.qty, "SetText", "3")          # typing
-        self.assertIn((2770, 17, 0, 17), self.shop())
+        self.assertEqual(self.nums(2770), (17, 0, 17))
         for bad in ("abc", ""):
             self.a.call(self.c.qty, "SetText", bad)
-            self.assertIn((2770, 17, 0, 17), self.shop())
+            self.assertEqual(self.nums(2770), (17, 0, 17))
             self.c.qty.scripts.OnEditFocusLost(self.c.qty)
             self.assertEqual(self.c.qty.text, "3")
         self.UI.SetCalcQuantity(1000)
@@ -564,18 +620,33 @@ class PanelTest(PanelBase):
         self.assertFalse(self.c.unit.shown)
         self.assertEqual(self.c.summary.text, "")
 
+    def test_enchant_root(self):
+        # An enchant makes no item: its root row shows the recipe's icon and name instead of an item.
+        enchants = self.ns.Data.Recipes[333]
+        spell = min(k for k, v in enchants.items() if not v.creates)
+        seed(self.a, {**REAGENTS, spell: [(10940, 1)]})
+        self.open(spell, 333)
+        root = self.rows("root")[0]
+        self.assertEqual((root.spellID, root.item), (spell, None))
+        self.assertIsNone(root.widget.slot.item)
+        self.assertEqual(root.widget.slot.icon.texture, self.ns.Model.SpellIcon(spell))
+        self.assertEqual(root.widget.name.text, self.ns.Model.RecipeDisplayName(spell))
+        self.assertEqual([(r.item, r.depth) for r in self.items()], [(10940, 1)])
+
     def test_have_all(self):
         self.a.run("mock.bags[2589] = 2; mock.bags[2592] = 1; mock.bags[2770] = 6; mock.bags[2771] = 1")
         self.UI.RefreshCalculator()
-        self.assertTrue(self.c.message.shown)
-        self.assertEqual(self.c.message.text, self.L.CALC_HAVE_ALL)
-        self.assertEqual(self.tab_count("shopping"), "0")
+        self.assertFalse(self.c.message.shown)
+        self.assertEqual(self.c.footer.text, self.L.CALC_HAVE_ALL)
+        self.assertTrue(self.items())
 
     def test_no_reagents(self):
         spell = min(k for k in self.ns.Data.Recipes[202].keys() if k not in REAGENTS)
         self.open(spell, 202)
         self.assertEqual(self.c.message.text, self.L.CALC_NO_REAGENTS)
         self.assertEqual(lua_list(self.c.rendered), [])
+        self.assertEqual(self.c.footer.text, "")
+        self.assertTrue(self.c.export.disabled)
 
     def test_back(self):
         self.a.call(self.c.back, "Click")
@@ -595,7 +666,7 @@ class PanelTest(PanelBase):
     def test_unlearned_recipe(self):
         self.open(3938)
         self.assertEqual(plain(self.c.who.text), "Who: Nobody")
-        self.assertIn(2880, [r.item for r in self.rows("shop")])
+        self.assertIn(2880, [r.item for r in self.items()])
 
 
 def flat_tree(node, depth=0):
@@ -606,80 +677,169 @@ def flat_tree(node, depth=0):
     return out
 
 
-class PanelTabsTest(PanelBase):
-    def row(self, kind, item):
-        return next(r for r in self.rows(kind) if r.item == item)
+class PlanViewTest(PanelBase):
+    def test_rows_follow_tree(self):
+        rows = lua_list(self.c.rendered)
+        self.assertEqual((rows[0].kind, rows[0].spellID, rows[0].item), ("root", 3932, 4366))
+        self.assertEqual(plain(rows[0].crafter), "You")
+        self.assertEqual([(r.item, r.depth) for r in self.items()],
+                         [(i, d) for i, d, _ in flat_tree(self.c.plan.tree[1])[1:]])
+        self.assertEqual(self.row("item", 4359).path, "3932>4363>4359")
 
-    def widget(self, kind, item):
-        return self.row(kind, item).widget
+    def test_columns_item_wide(self):
+        self.a.run('mock.bags[2770] = 2; mock.bank[2770] = 1; fire("BAG_UPDATE_DELAYED")')
+        n = self.c.plan["items"][2770]
+        rows = [r for r in self.items() if r.item == 2770]
+        self.assertGreater(len(rows), 1)   # under every Copper Bar in the tree
+        for r in rows:
+            self.assertEqual((r.need, r.bags, r.bank, r.have, r.verdict, r.count), (n.need, 2, 1, 3, "buy", n.buy))
+        w = rows[0].widget
+        self.assertEqual((w.need.text, w.bags.text, w.bank.text), (str(n.need), "2", "1"))
+        self.assertEqual(w.plan.text, "Buy %d" % n.buy)
 
-    def test_steps_tab(self):
-        self.UI.SetCalcTab("steps")
-        steps = self.rows("step")
-        self.assertEqual([r.item for r in steps], [2840, 3576, 4359, 2841, 4363, 4366])
-        self.assertEqual([r.crafts for r in steps], [6, 1, 4, 1, 1, 1])
-        self.assertEqual([plain(r.crafter) for r in steps], ["Mina", "Mina", "You", "Mina", "You", "You"])
-        self.assertEqual(self.tab_count("steps"), "6")
-        self.assertEqual([bool(r.switch) for r in steps], [True] * 5 + [False])
-        self.assertEqual(self.widget("step", 2840).switch.label.text, "Buy")
+    def test_name_hover_shows_item(self):
+        self.a.g.enter(self.row("item", 2770).widget.nameCell)
+        self.assertEqual(self.a.g.GameTooltip.item, 2770)
+        self.a.g.enter(self.rows("root")[0].widget.nameCell)
+        self.assertEqual(self.a.g.GameTooltip.item, 4366)
 
-    def test_tree_tab(self):
-        self.UI.SetCalcTab("tree")
-        nodes = self.rows("node")
-        self.assertEqual([(r.item, r.depth, r.count) for r in nodes], flat_tree(self.c.plan.tree[1]))
-        self.assertEqual(nodes[0].item, 4366)
-        self.assertEqual(plain(self.row("node", 2592).info), "Raw")
-        self.assertEqual(plain(self.row("node", 4363).info), "You")
-        self.assertEqual(plain(self.row("node", 2841).info), "Mina")
+    def test_zero_shows_dash(self):
+        w = self.row("item", 2770).widget
+        self.assertEqual((w.bags.text, w.bank.text), ("-", "-"))
 
-    def test_switch_in_tree(self):
-        self.UI.SetCalcTab("tree")
-        self.a.call(self.widget("node", 2841).switch, "Click")
-        self.assertEqual(self.ns.db.craftModes[2841], "buy")
-        self.assertNotIn(3576, [r.item for r in self.rows("node")])
-        self.assertEqual(self.widget("node", 2841).switch.label.text, "Craft")
-        self.assertEqual(plain(self.row("node", 2841).info), "Buy")
-        self.UI.SetCalcTab("shopping")
-        self.assertIn(2841, [r.item for r in self.rows("shop")])
+    def test_covered_shows_check(self):
+        self.a.run('mock.bags[2770] = 99; fire("BAG_UPDATE_DELAYED")')
+        r = self.row("item", 2770)
+        self.assertEqual((r.verdict, r.count), ("covered", 0))
+        self.assertTrue(r.widget.check.shown)
+        self.assertEqual(r.widget.plan.text, "")
+        self.assertFalse(self.row("item", 2840).widget.check.shown)
 
-    def test_switch_in_shopping(self):
-        self.ns.SetCraftMode(2841, "buy")
-        self.UI.RefreshCalculator()
-        w = self.widget("shop", 2841)
-        self.assertTrue(w.switch.shown)
-        self.assertEqual(w.switch.label.text, "Craft")
-        self.assertFalse(self.widget("shop", 2770).switch.shown)   # raw: nothing to switch
-        self.a.call(w.switch, "Click")
-        self.assertEqual(self.ns.db.craftModes[2841], "craft")
-        self.assertNotIn(2841, [r.item for r in self.rows("shop")])
+    def test_crafter_on_crafted(self):
+        self.assertEqual(plain(self.row("item", 2840).crafter), "Mina")
+        self.assertEqual(self.row("item", 2840).verdict, "craft")
+        self.assertEqual(self.row("item", 2840).widget.plan.text, "Craft 6")
+        self.assertIsNone(self.row("item", 2770).crafter)
 
-    def test_reset(self):
-        self.assertFalse(self.c.reset.shown)
-        self.UI.SetCalcTab("tree")
-        self.a.call(self.widget("node", 2841).switch, "Click")
-        self.assertTrue(self.c.reset.shown)
-        self.a.call(self.c.reset, "Click")
-        self.assertEqual(list(self.ns.db.craftModes.keys()), [])
-        self.assertFalse(self.c.reset.shown)
-        self.assertIn(3576, [r.item for r in self.rows("node")])
+    def test_default_applies_once(self):
+        self.assertTrue(self.row("item", 4363).expanded)
+        self.a.run('mock.bank[4363] = 1; fire("BAG_UPDATE_DELAYED")')   # now covered: stays expanded
+        self.assertEqual(self.row("item", 4363).verdict, "covered")
+        self.assertTrue(self.row("item", 4363).expanded)
 
-    def test_cycle_note(self):
-        self.open(13240)
-        self.UI.SetCalcTab("tree")
-        # The root row is a Goblin Mortar too; the reagent one sits under it.
-        row = next(r for r in self.rows("node") if r.item == 10577 and r.depth == 1)
-        self.assertEqual(row.note, self.L.CALC_CYCLE)
-        self.assertFalse(row.switch)
-        self.assertIn(self.L.CALC_CYCLE, row.widget.name.text)
+    def test_toggle_and_expand_all(self):
+        self.a.call(self.row("item", 4363).widget.arrow, "Click")
+        self.assertFalse(self.row("item", 4363).expanded)
+        self.assertNotIn("3932>4363>4359", [r.path for r in self.items()])
+        self.a.call(self.c.expandAll, "Click")
+        self.assertTrue(all(r.expanded for r in self.items() if r.expandable))
+        self.assertIn("3932>4363>4359", [r.path for r in self.items()])
+        self.a.call(self.c.collapseAll, "Click")
+        self.assertEqual([r.kind for r in lua_list(self.c.rendered)], ["root"])
+        self.assertFalse(self.rows("root")[0].expanded)
+        self.a.call(self.rows("root")[0].widget.arrow, "Click")
+        self.assertTrue(self.items())
 
-    def test_have_tooltip(self):
-        self.a.g.enter(self.widget("shop", 2770))
-        self.assertIn(self.L.CALC_HAVE_TOOLTIP, lua_list(self.a.g.GameTooltip.lines))
+    def test_arrows_match_the_recipe_list(self):
+        # Down (-pi/2) when expanded, right (0) when collapsed, like the recipe list's headers.
+        self.assertAlmostEqual(self.row("item", 4363).widget.arrow.icon.rotation, -math.pi / 2)
+        self.assertAlmostEqual(self.rows("root")[0].widget.arrow.icon.rotation, -math.pi / 2)
+        self.a.call(self.row("item", 4363).widget.arrow, "Click")
+        self.assertEqual(self.row("item", 4363).widget.arrow.icon.rotation, 0)
+
+    def test_leaf_has_no_arrow(self):
+        r = self.row("item", 2592)
+        self.assertFalse(r.expandable)
+        self.assertFalse(r.widget.arrow.shown)
+        self.assertTrue(self.row("item", 4363).widget.arrow.shown)
+
+    def test_state_kept_on_reopen(self):
+        self.a.call(self.row("item", 4363).widget.arrow, "Click")
+        self.UI.CloseCalculator()
+        self.open(3932)
+        self.assertFalse(self.row("item", 4363).expanded)
+
+    def test_footer_to_buy(self):
+        self.assertEqual(plain(self.c.footer.text),
+                         "To buy (4): Item 2589 x2, Item 2592 x1, Item 2770 x6, Item 2771 x1")
+        self.assertTrue(self.c.export.shown)
+        self.assertFalse(self.c.export.disabled)
+
+    def test_footer_overflow(self):
+        self.a.call(self.UI.frame, "SetSize", 900, 540)
+        text = plain(self.c.footer.text)
+        self.assertTrue(text.startswith("To buy (4): Item 2589 x2"), text)
+        self.assertRegex(text, r", \+\d more$")
+        self.assertLessEqual(len(self.c.footer.text) * 6, self.UI.PlanFooterWidth())
+        self.a.g.enter(self.c.footerBox)
+        lines = self.tooltip()
+        for name in ("Item 2589 x2", "Item 2592 x1", "Item 2770 x6", "Item 2771 x1"):
+            self.assertIn(name, lines)
+
+    def test_footer_overflow_with_bounded_width(self):
+        # In the client a font string with a width reports at most that width; the cut must not rely on it.
+        self.a.run("""local f = _ns.UI.calc.footer
+            f.GetStringWidth = function(self)
+                return math.min(#(self.text or "") * 6, _ns.UI.PlanFooterWidth())
+            end""")
+        self.a.call(self.UI.frame, "SetSize", 900, 540)
+        self.assertRegex(plain(self.c.footer.text), r", \+\d more$")
+
+    def test_footer_tooltip_only_when_cut(self):
+        self.a.g.enter(self.c.footerBox)
+        self.assertNotIn("Item 2771 x1", self.tooltip())
+
+    def test_compact_at_minimum_width(self):
+        self.a.call(self.UI.frame, "SetSize", 900, 540)
+        w = self.UI.DetailContentWidth()
+        self.assertTrue(self.UI.PlanCompact(w))
+        self.assertGreaterEqual(self.UI.PlanRowLayout(w, 0, True).nameW, 110)
+        self.assertTrue(self.c.columns.have.shown)
+        self.assertFalse(self.c.columns.bags.shown)
+        self.assertFalse(self.row("item", 2840).widget.crafter.shown)
+        self.assertTrue(self.row("item", 2840).widget.haveCell.shown)
+        self.assertFalse(self.row("item", 2840).widget.bagsCell.shown)
+        self.UI.SetListCollapsed(True)
+        w = self.UI.DetailContentWidth()
+        self.assertFalse(self.UI.PlanCompact(w))
+        self.assertGreaterEqual(self.UI.PlanRowLayout(w, 0, False).nameW, 110)
+        self.assertTrue(self.c.columns.bags.shown)
+        self.assertFalse(self.c.columns.have.shown)
+        self.assertTrue(self.row("item", 2840).widget.crafter.shown)
+
+    def test_have_tooltip_splits(self):
+        self.a.run('mock.bags[2770] = 2; mock.bank[2770] = 1')
+        self.a.call(self.UI.frame, "SetSize", 900, 540)
+        w = self.row("item", 2770).widget
+        self.assertEqual(w.have.text, "3")
+        self.a.g.enter(w.haveCell)
+        self.assertIn("Bags 2, bank 1", self.tooltip())
+
+    def test_crafter_tooltip_when_compact(self):
+        self.a.call(self.UI.frame, "SetSize", 900, 540)
+        self.a.g.enter(self.row("item", 2840).widget.planCell)
+        self.assertIn("Who: Mina", self.tooltip())
+
+    def test_tree_cap(self):
+        self.a.run("_ns.Model.PLAN_TREE_MAX = 5")
+        try:
+            self.UI.RefreshCalculator()
+            self.assertEqual(lua_list(self.c.rendered)[-1].kind, "more")
+            self.assertEqual(lua_list(self.c.rendered)[-1].widget.name.text, self.L.CALC_MORE)
+            self.UI.PlanExpandAll(True)
+            self.UI.RefreshCalculator()
+            self.assertEqual(lua_list(self.c.rendered)[-1].kind, "more")
+        finally:
+            self.a.run("_ns.Model.PLAN_TREE_MAX = 400")
+
+    def test_no_tabs(self):
+        self.assertIsNone(self.c.tabs)
+        self.assertIsNone(self.UI.SetCalcTab)
 
     def test_bag_update(self):
         self.a.run("mock.bags[2770] = 6")
         self.a.run('fire("BAG_UPDATE_DELAYED")')
-        self.assertIn((2770, 6, 6, 0), self.shop())
+        self.assertEqual(self.nums(2770), (6, 6, 0))
         self.UI.CloseCalculator()
         renders = self.c.renders
         self.a.run('fire("BAG_UPDATE_DELAYED")')
@@ -694,14 +854,129 @@ class PanelTabsTest(PanelBase):
     def test_fits_minimum_window(self):
         self.a.call(self.UI.frame, "SetSize", 900, 540)
         inner = self.UI.DetailPanelWidth() - 16
-        self.assertGreaterEqual(self.UI.CalcRowLayout(self.UI.DetailContentWidth(), 7).nameW, 100)
+        w = self.UI.DetailContentWidth()
+        self.assertGreaterEqual(self.UI.PlanRowLayout(w, 0, True).nameW, 110)
         self.open(2659)   # with the Crafts / Items switch
         text_w = self.a.call   # font strings report the mock's string width (6px a character)
         qty_row = (10 + text_w(self.c.qtyLabel, "GetStringWidth") + 6 + self.c.qty.width + 8
                    + self.c.unit.width + 8 + text_w(self.c.summary, "GetStringWidth"))
         self.assertLessEqual(qty_row, inner)
-        self.assertLessEqual(self.c.tabs.width + 8 + self.c.reset.width, inner)
+        # Expand all and collapse all end before the first column heading.
+        self.assertLessEqual(self.c.expandAll.width + 4 + self.c.collapseAll.width + 8,
+                             self.UI.PlanRowLayout(w, 0, True).needX)
         self.assertGreaterEqual(self.UI.CalcVisibleHeight(), 300)
+
+
+class PlanSwitchTest(PanelBase):
+    def test_switch_shows_state(self):
+        r = self.row("item", 2841)
+        self.assertTrue(r.switch)
+        self.assertTrue(r.widget.switch.shown)
+        self.assertTrue(r.widget.switch.buttons["craft"].selected)
+        self.assertFalse(r.widget.switch.buttons["buy"].selected)
+        self.assertFalse(r.widget.mark.shown)
+        self.assertIsNone(r.mode)
+        raw = self.row("item", 2770)
+        self.assertFalse(raw.switch)
+        self.assertFalse(raw.widget.switch.shown)
+
+    def test_switch_click_saves(self):
+        self.a.call(self.row("item", 2841).widget.switch.buttons["buy"], "Click")
+        self.assertEqual(self.ns.db.craftModes[2841], "buy")
+        r = self.row("item", 2841)
+        self.assertTrue(r.widget.switch.buttons["buy"].selected)
+        self.assertTrue(r.widget.mark.shown)
+        self.assertEqual(r.widget.mark.label.text, "*")
+        self.assertEqual(r.mode, "buy")
+        self.assertFalse(r.expandable)                 # bought: no children
+        self.assertIn("Item 2841 x1", plain(self.c.footer.text))
+
+    def test_click_current_side_saves_nothing(self):
+        renders = self.c.renders
+        self.a.call(self.row("item", 2841).widget.switch.buttons["craft"], "Click")
+        self.assertIsNone(self.ns.db.craftModes[2841])
+        self.assertEqual(self.c.renders, renders)
+
+    def test_right_click_restores_default(self):
+        self.ns.SetCraftMode(2841, "buy")
+        self.UI.RefreshCalculator()
+        self.a.call(self.row("item", 2841).widget.switch.buttons["buy"], "Click", "RightButton")
+        self.assertIsNone(self.ns.db.craftModes[2841])
+        r = self.row("item", 2841)
+        self.assertTrue(r.widget.switch.buttons["craft"].selected)
+        self.assertFalse(r.widget.mark.shown)
+
+    def test_saved_default_side_shows_mark(self):
+        # Saving the side that's already the default still marks it: the choice is kept if the default moves.
+        self.ns.SetCraftMode(2841, "craft")
+        self.UI.RefreshCalculator()
+        r = self.row("item", 2841)
+        self.assertTrue(r.widget.mark.shown)
+        self.assertEqual(r.mode, "craft")
+
+    def test_switch_tooltip_names_default(self):
+        self.a.g.enter(self.row("item", 2841).widget.switch.buttons["buy"])
+        self.assertIn("Click to choose. Right-click: back to the default (Craft).", self.tooltip())
+
+    def test_switch_fits_column(self):
+        self.assertLessEqual(self.row("item", 2841).widget.switch.width, 84)
+
+    def test_cycle_item_has_no_switch(self):
+        self.open(13240)
+        row = next(r for r in self.items() if r.item == 10577)
+        self.assertEqual(row.note, self.L.CALC_CYCLE)
+        self.assertFalse(row.switch)
+        self.assertFalse(row.widget.switch.shown)
+        self.assertIn(self.L.CALC_CYCLE, row.widget.name.text)
+
+    def test_cycle_item_shows_saved_choice(self):
+        # A choice saved in another plan (Goblin Mortar crafts 10577) still shows here, and can be forgotten.
+        self.ns.SetCraftMode(10577, "craft")
+        self.open(13240)
+        row = next(r for r in self.items() if r.item == 10577)
+        self.assertEqual(row.mode, "craft")
+        self.assertTrue(row.widget.mark.shown)
+        self.a.g.enter(row.widget.mark)
+        self.assertIn("Saved choice for other plans: Craft. Right-click to forget it.", self.tooltip())
+        self.a.call(row.widget.mark, "Click", "RightButton")
+        self.assertIsNone(self.ns.db.craftModes[10577])
+        row = next(r for r in self.items() if r.item == 10577)
+        self.assertFalse(row.widget.mark.shown)
+
+    def test_mark_right_click_restores_default(self):
+        self.ns.SetCraftMode(2841, "buy")
+        self.UI.RefreshCalculator()
+        self.a.call(self.row("item", 2841).widget.mark, "Click", "RightButton")
+        self.assertIsNone(self.ns.db.craftModes[2841])
+
+    def test_no_reset_button(self):
+        self.assertIsNone(self.c.reset)
+        self.assertIsNone(self.UI.ToggleCraftMode)
+
+
+class PlanViewCoveredTest(PanelBase):
+    # The bank covers the Copper Modulator before the panel first opens.
+    setup = CALC + "mock.bank[4363] = 1"
+
+    def test_default_collapsed_when_covered(self):
+        r = self.row("item", 4363)
+        self.assertEqual(r.verdict, "covered")
+        self.assertTrue(r.expandable)
+        self.assertFalse(r.expanded)
+        self.assertNotIn("3932>4363>4359", [r.path for r in self.items()])
+        self.assertTrue(self.row("item", 2841).expanded)
+
+
+class PlanViewLateNamesTest(PanelBase):
+    setup = CALC + "mock.asyncItems = { [2770] = true }"
+
+    def test_names_load_late(self):
+        self.assertIn("Item #2770", self.row("item", 2770).widget.name.text)
+        self.assertIn("Item #2770 x6", plain(self.c.footer.text))
+        self.a.run("flush()")
+        self.assertIn("Item 2770", self.row("item", 2770).widget.name.text)
+        self.assertIn("Item 2770 x6", plain(self.c.footer.text))
+
 
 if __name__ == "__main__":
     unittest.main()

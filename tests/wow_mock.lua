@@ -26,23 +26,47 @@ function print(...)
     mock.printed[#mock.printed + 1] = table.concat(t, " ")
 end
 
+-- Secret values: mock.secrets[s] = true makes the string s secret, as the client returns some GUIDs in
+-- instances. Like the client, indexing one (s:match...) throws in addon code; issecretvalue tells.
+mock.secrets = {}
+function issecretvalue(v) return mock.secrets[v] == true end
+getmetatable("").__index = function(s, k)
+    if mock.secrets[s] then
+        error("attempt to index a secret string value, while execution tainted by 'ForeverProfessional'")
+    end
+    return string[k]
+end
+
 -- Lua/WoW globals ---------------------------------------------------------------
 function strtrim(s) return (s:gsub("^%s+", ""):gsub("%s+$", "")) end
 function wipe(t) for k in pairs(t) do t[k] = nil end return t end
 tinsert, tremove = table.insert, table.remove
-date, time = os.date, os.time
+-- mock.today pins date("%Y-%m-%d"), which the harvest stamps on each sighting.
+function date(fmt, ...)
+    if fmt == "%Y-%m-%d" and mock.today then return mock.today end
+    return os.date(fmt, ...)
+end
+time = os.time
 function debugprofilestop() return os.clock() * 1000 end
 function GetBuildInfo() return "1.60.1", "70959", "Nov 17 2026", 16001 end
 function GetLocale() return mock.locale or "enUS" end
-function UnitName(u) return "Tester" end
+-- mock.npc = { guid, name }: the merchant or trainer whose window is open.
+function UnitName(u)
+    if u == "npc" then return mock.npc and mock.npc.name end
+    return "Tester"
+end
 function UnitFullName(u) return "Tester", "" end
 mock.guid = "Player-1-0000000A"
-function UnitGUID(u) if u == "player" then return mock.guid end end
+function UnitGUID(u)
+    if u == "player" then return mock.guid end
+    if u == "npc" then return mock.npc and mock.npc.guid end
+end
 function UnitLevel(u) return mock.level or 60 end
 function GetRealmName() return "Realm" end
 function UnitFactionGroup() return "Horde", "Horde" end
 function UnitClass() return "Mage", "MAGE" end
 function GetTime() return os.clock() end
+function IsShiftKeyDown() return mock.shift or false end
 function geterrorhandler() return function(e) mock.errors[#mock.errors + 1] = e end end
 WOW_PROJECT_ID = 18
 RAID_CLASS_COLORS = {
@@ -121,7 +145,17 @@ function Widget:HookScript(k, fn)
     local old = self.scripts[k]
     self.scripts[k] = function(...) if old then old(...) end fn(...) end
 end
-function Widget:RegisterEvent(e) self.events = self.events or {}; self.events[e] = true end
+-- Like the client: an unknown event throws (tests list them in mock.unknownEvents), and the combat
+-- log is protected on Forever (checked 2026-11-28).
+function Widget:RegisterEvent(e)
+    if e == "COMBAT_LOG_EVENT_UNFILTERED" then
+        error("[ADDON_ACTION_FORBIDDEN] tried to call the protected function 'Frame:RegisterEvent()'.")
+    end
+    if mock.unknownEvents and mock.unknownEvents[e] then
+        error("Frame:RegisterEvent(): Attempt to register unknown event \"" .. e .. "\"")
+    end
+    self.events = self.events or {}; self.events[e] = true
+end
 function Widget:UnregisterEvent(e) if self.events then self.events[e] = nil end end
 function Widget:SetText(t)
     self.text = t
@@ -163,6 +197,8 @@ function Widget:SetPoint(...) self.points[#self.points + 1] = { ... } end
 function Widget:ClearAllPoints() self.points = {} end
 function Widget:GetPoint() local p = self.points[1]; if p then return unpack(p) end end
 function Widget:GetNumPoints() return #self.points end
+function Widget:SetHighlightTexture(tex, blend) self.highlightTexture = tex end
+function Widget:EnableMouse(v) self.mouseEnabled = v end
 function Widget:SetChecked(v) self.checked = v end
 function Widget:GetChecked() return self.checked end
 function Widget:Enable() self.disabled = false end
@@ -184,8 +220,18 @@ function Widget:CreateFontString(name, layer, template)
     return t
 end
 function Widget:CreateMaskTexture(name) return self:CreateTexture(name) end
+-- Like the client, a button registered for some clicks ignores the others.
+function Widget:RegisterForClicks(...) self.clicks = { ... } end
 function Widget:Click(button)
-    if self.scripts.OnClick then self.scripts.OnClick(self, button or "LeftButton", false) end
+    button = button or "LeftButton"
+    if self.clicks then
+        local ok = false
+        for _, c in ipairs(self.clicks) do
+            if c == button .. "Up" or c == button .. "Down" or c == "AnyUp" or c == "AnyDown" then ok = true end
+        end
+        if not ok then return end
+    end
+    if self.scripts.OnClick then self.scripts.OnClick(self, button, false) end
 end
 function Widget:SetScrollChild(c) self.scrollChild = c; c.parent = self end
 function Widget:GetScrollChild() return self.scrollChild end
@@ -211,6 +257,9 @@ function Widget:SetValue(v) self.value = v end
 function Widget:GetValue() return self.value or 0 end
 function Widget:ClearFocus() self.focus = false end
 function Widget:SetFocus() self.focus = true end
+function Widget:HighlightText(a, b) self.highlighted = { a or 0, b or -1 } end
+function Widget:SetMaxLetters(n) self.maxLetters = n end
+function Widget:SetMaxBytes(n) self.maxBytes = n end
 function Widget:HasFocus() return self.focus end
 function Widget:GetFrameLevel() return self.level or 1 end
 function Widget:SetFrameLevel(l) self.level = l end
@@ -289,22 +338,36 @@ TooltipDataProcessor = {
 }
 local function newTooltip(name)
     local t = newWidget("GameTooltip", name, UIParent)
-    t.lines = {}
+    t.lines, t.colors = {}, {}
     local function clear(self)
-        self.lines = {}
+        self.lines, self.colors = {}, {}
         if self.scripts.OnTooltipCleared then self.scripts.OnTooltipCleared(self) end
     end
     function t:SetOwner(o) self.owner = o; clear(self) end
+    function t:GetOwner() return self.owner end
+    local function runItem(self)
+        for _, fn in ipairs(mock.postCalls[Enum.TooltipDataType.Item] or {}) do fn(self, { type = 0, id = self.item }) end
+    end
     function t:SetItemByID(id)
         clear(self)
         self.item = id
-        for _, fn in ipairs(mock.postCalls[Enum.TooltipDataType.Item] or {}) do fn(self, { type = 0, id = id }) end
+        runItem(self)
+    end
+    -- Like the client's: rebuild the current item tooltip, post-calls included. A test sets
+    -- `RefreshData = false` to play a client without it.
+    function t:RefreshData()
+        if not self.item then return end
+        clear(self)
+        runItem(self)
     end
     function t:GetItem() if self.item then return "Item " .. self.item, "item:" .. self.item end end
     function t:SetSpellByID(id) self.spell = id end
     function t:SetHyperlink(l) self.link = l end
-    function t:AddLine(text) self.lines[#self.lines + 1] = text end
-    function t:SetText(text) self.lines = { text } end
+    function t:AddLine(text, r, g, b)
+        self.lines[#self.lines + 1] = text
+        self.colors[#self.lines] = { r, g, b }
+    end
+    function t:SetText(text) self.lines, self.colors = { text }, { {} } end
     return t
 end
 GameTooltip = newTooltip("GameTooltip")
@@ -365,9 +428,12 @@ C_TradeSkillUI = {
         if mock.noSchematic then return nil end
         local listed = mock.schematics[id]
         if listed then
+            -- A slot is {itemID, count, alternative itemIDs...}.
             local slots = {}
             for i, r in ipairs(listed) do
-                slots[i] = { reagents = { { itemID = r[1] } }, quantityRequired = r[2] }
+                local reagents = { { itemID = r[1] } }
+                for k = 3, #r do reagents[#reagents + 1] = { itemID = r[k] } end
+                slots[i] = { reagents = reagents, quantityRequired = r[2] }
             end
             return { recipeID = id, outputItemID = mock.outputs[id], quantityMin = 1, quantityMax = 1,
                 reagentSlotSchematics = slots }
@@ -382,6 +448,9 @@ C_TradeSkillUI = {
             },
         }
     end,
+    -- Blizzard's own recipe tracking: the addon must never call it.
+    SetRecipeTracked = function() mock.blizzardTracked = true end,
+    GetRecipesTracked = function() mock.blizzardTracked = true; return {} end,
 }
 
 -- Items: ContinueOnItemLoad is synchronous unless mock.asyncItems[id] is set.
@@ -394,7 +463,11 @@ C_Item = {
     end,
     GetItemNameByID = function(id) return mock.itemNames[id] end,
     GetItemIconByID = function(id) return 134000 + (id % 1000) end,
-    GetItemQualityByID = function(id) return 1 end,
+    -- The client throws on nil ("Usage: local itemQuality = C_Item.GetItemQualityByID(itemInfo)").
+    GetItemQualityByID = function(id)
+        if id == nil then error("Usage: local itemQuality = C_Item.GetItemQualityByID(itemInfo)") end
+        return 1
+    end,
     GetItemInfoInstant = function(id) return id, "Trade Goods", "Herb", "", 134000 + (id % 1000), 7, 9 end,
     GetItemInfo = function(id) local n = mock.itemNames[id]; if n then return n, "item:" .. id, 1 end end,
     DoesItemExistByID = function(id) return true end,
@@ -415,6 +488,13 @@ Item = {
 
 -- Maps / reputation --------------------------------------------------------------------------
 C_Map = {
+    -- mock.map = { id, x, y } (x, y 0-1): where the player stands; nil like an instance.
+    GetBestMapForUnit = function(unit) return mock.map and mock.map.id end,
+    GetPlayerMapPosition = function(map, unit)
+        local m = mock.map
+        if not m or m.id ~= map then return nil end
+        return { GetXY = function() return m.x, m.y end }
+    end,
     GetMapInfo = function(id) return { mapID = id, name = "Map " .. id } end,
     GetAreaInfo = function(id) return "Area " .. id end,
     CanSetUserWaypointOnMap = function(id) return id ~= 0 end,
@@ -436,3 +516,42 @@ C_Texture = {
     end,
 }
 function CreateColor(r, g, b, a) return { r = r, g = g, b = b, a = a } end
+
+-- Merchant, loot and trainer windows (the harvest reads them) ----------------------------
+-- mock.merchant = { itemID... }: the open merchant's items.
+function GetMerchantNumItems() return #(mock.merchant or {}) end
+function GetMerchantItemID(i) return (mock.merchant or {})[i] end
+
+-- mock.loot = { { item = itemID, source = guid } or { money = true, source = guid }... }.
+-- Slot types: 1 item, 2 money (Enum.LootSlotType). mock.lootSourceCalls counts GetLootSourceInfo.
+function GetNumLootItems() return #(mock.loot or {}) end
+function GetLootSlotType(i)
+    local s = (mock.loot or {})[i]
+    if not s then return 0 end
+    return s.money and 2 or 1
+end
+function GetLootSlotLink(i)
+    local s = (mock.loot or {})[i]
+    if not s or s.money then return nil end
+    return "|cffffffff|Hitem:" .. s.item .. "::::::::60:::::|h[Item " .. s.item .. "]|h|r"
+end
+function GetLootSourceInfo(i)
+    mock.lootSourceCalls = (mock.lootSourceCalls or 0) + 1
+    local s = (mock.loot or {})[i]
+    if s then return s.source, 1 end
+end
+
+-- mock.trainer = { spellID... }: the services the trainer window lists. Like Forever (checked
+-- 2026-11-30), GetNumTrainerServices returns 0 and GetTrainerServiceInfo returns nil past the end.
+function GetNumTrainerServices() return 0 end
+function GetTrainerServiceInfo(i)
+    local id = (mock.trainer or {})[i]
+    if id then return "Service " .. id, "available", 136000, 0, "Category" end
+end
+C_TooltipInfo = {
+    GetTrainerService = function(i)
+        mock.trainerTooltipCalls = (mock.trainerTooltipCalls or 0) + 1
+        local id = (mock.trainer or {})[i]
+        if id then return { type = 1, id = id, lines = {} } end
+    end,
+}

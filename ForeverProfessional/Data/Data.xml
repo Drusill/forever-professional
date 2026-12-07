@@ -16,6 +16,7 @@
     <Script file="Recipes\Tailoring.lua"/>
     <Script file="Ranks.lua"/>
     <Script file="NPCs.lua"/>
+    <Script file="Instances.lua"/>
     <Script file="Objects.lua"/>
     <Script file="Quests.lua"/>
     <Script file="Categories.lua"/>

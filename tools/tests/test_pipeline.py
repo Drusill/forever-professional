@@ -38,14 +38,27 @@ def fake_fdb():
         "drop": {"252764": [[258306, 0], [111, 250]], "273096": [[3886, 0]]},
         "rew": {"22729": [9249]},
         "npc": {"258306": ["Granny Finespindle", "Leatherworking Recipes", 24, 24, None],
-                "3886": ["Razorclaw the Butcher", None, 22, 22, 1], "111": ["Some Mob", None, 10, 11, 0]},
-        "nfac": {"258306": "A"},
+                "3886": ["Razorclaw the Butcher", None, 22, 22, 1], "111": ["Some Mob", None, 10, 11, 0],
+                "2836": ["Brikk Keencraft", "Master Blacksmith", 54, 54, 0],
+                "11073": ["Annora", "Master Enchanter", 54, 54, 0]},
+        "nfac": {"258306": "A", "2836": "AH"},
         "quest": {"9249": ["Quest Name", 45, 40]},
         "qg": {"9249": ["c500"]},
-        "spz": {"c258306": {"1455": [392, 336]}, "c111": {"1411": [100, 200, 110, 210], "1412": [5, 5]}},
-        "spw": {"c3886": [[33, -203, 2258]]},
+        "spz": {"c258306": {"1455": [392, 336]}, "c111": {"1411": [100, 200, 110, 210], "1412": [5, 5]},
+                "c2836": {"1434": [290, 756]}},
+        "spw": {"c3886": [[33, -203, 2258]], "c11073": [[70, -160, 197]]},
+        "area": {"1337": ["Uldaman", 70, 0, 0, 0, 0], "1517": ["Uldaman", 0, 3, 0, 0, 0]},
+        "dng": {"1337": ["Uldaman", 3, [1418, 446, 121, 1418, 652, 435]]},
         "loc": {"deDE": {"npc": {"111": "Irgendein Mob"}}},
     })
+
+
+def trainer_recipe(spell, learn, cost):
+    """A WhatsTraining recipe taught by trainers only, skill line 165."""
+    return {"spell": spell, "skillLine": 165, "learn": learn, "creates": None, "count": None,
+            "teach": None, "sources": ["trainer"], "trainerCost": cost, "bound": False, "side": None,
+            "merchantFavor": None, "autoLearned": False, "rank": None, "level": None,
+            "reputation": None, "vendors": [], "quests": []}
 
 
 def sla_rows():
@@ -151,6 +164,44 @@ class MergeTests(unittest.TestCase):
         self.assertEqual(r["vendors"], [123])
         self.assertEqual(r["unverified"], [])
 
+    def test_add_vendors_override(self):
+        r = self.r[1255143]
+        r["sources"] = ["trainer", "drop"]
+        r["unverified"] = ["vendor"]
+        applied = merge.apply_overrides(self.cat["recipes"], {"recipes": {
+            "1255143": {"addVendors": [123, 258306], "_evidence": "harvest"}}})
+        self.assertEqual(r["vendors"], [258306, 123])  # baked vendor kept, no duplicate
+        self.assertEqual(r["sources"], ["trainer", "drop", "vendor"])
+        self.assertEqual(r["unverified"], [])
+        self.assertEqual(applied, [(1255143, "addVendors")])
+
+    def test_add_drops_override(self):
+        r = self.r[1255143]  # vendors [258306], drops [(111, 2.5)]
+        r["unverified"] = ["drop"]
+        r["unknown"] = True
+        merge.apply_overrides(self.cat["recipes"], {"recipes": {
+            "1255143": {"addDrops": [[456], [111], [258306], [789, 1.5]]}}})
+        self.assertEqual(r["drops"], [(111, 2.5), (456, None), (789, 1.5)])  # 111 listed, 258306 sells it
+        self.assertEqual(r["dropTotal"], 3)
+        self.assertEqual(r["sources"], ["trainer", "vendor", "drop"])  # drop already there: not repeated
+        self.assertEqual(r["unverified"], [])
+        self.assertFalse(r["unknown"])
+
+    def test_add_drops_sets_drop_source(self):
+        r = self.r[1297126]  # sources ["vendor"], no drops
+        merge.apply_overrides(self.cat["recipes"], {"recipes": {"1297126": {"addDrops": [[456]]}}})
+        self.assertEqual(r["sources"], ["vendor", "drop"])
+        self.assertEqual(r["dropTotal"], 1)
+
+    def test_added_npcs_become_entities(self):
+        recipes, ranks = whatstraining.load(self.wt_dir)
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {},
+                          {"recipes": {"1297126": {"addVendors": [3886], "addDrops": [[111]]}}})
+        r = next(x for x in cat["recipes"] if x["spell"] == 1297126)
+        self.assertEqual(r["vendors"], [3886])
+        self.assertEqual(cat["npcs"][3886]["name"], "Razorclaw the Butcher")
+        self.assertIn(111, cat["npcs"])
+
     def test_override_removes_recipe(self):
         recipes, ranks = whatstraining.load(self.wt_dir)
         cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {},
@@ -158,6 +209,86 @@ class MergeTests(unittest.TestCase):
         self.assertNotIn(1255143, [r["spell"] for r in cat["recipes"]])
         self.assertNotIn(258306, cat["npcs"])  # its vendor isn't used by any other recipe
         self.assertIn((1255143, "removed"), cat["overridesApplied"])
+
+
+class TrainerTests(unittest.TestCase):
+    def build(self, trainers, instances=None):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Leatherworking.lua"), "w", encoding="utf-8") as f:
+            f.write(WT_SAMPLE)
+        recipes, ranks = whatstraining.load(d)
+        recipes += [trainer_recipe(2153, 15, 50), trainer_recipe(3753, 25, 75)]
+        ov = {"trainers": trainers}
+        if instances:
+            ov["instances"] = instances
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {}, ov)
+        return cat, {r["spell"]: r for r in cat["recipes"]}
+
+    def test_teaches(self):
+        cat, r = self.build({"2836": {"teaches": [2153, 99999], "_evidence": "x"}})
+        self.assertEqual(r[2153]["trainers"], [2836])
+        self.assertEqual(r[3753]["trainers"], [])
+        self.assertIn((2836, "teaches 1, 1 unknown spells skipped (99999)"), cat["trainersApplied"])
+
+    def test_cap_with_except_and_exclusive(self):
+        cat, r = self.build({"5811": {"line": 165, "upTo": 25, "except": [2153]},
+                             "11073": {"teaches": [3753], "exclusive": True}})
+        self.assertEqual(r[2153]["trainers"], [])           # except
+        self.assertEqual(r[3753]["trainers"], [11073])      # exclusive: the cap skips it
+        self.assertEqual(r[1255143]["trainers"], [])        # learn 35 > upTo 25
+        self.assertIn((5811, "upTo 25: 0"), cat["trainersApplied"])
+
+    def test_cap_at_its_limit(self):
+        cat, r = self.build({"5811": {"line": 165, "upTo": 25}})
+        self.assertEqual(r[3753]["trainers"], [5811])       # learn 25 == upTo
+        self.assertEqual(r[2153]["trainers"], [5811])
+        self.assertIn((5811, "upTo 25: 2"), cat["trainersApplied"])
+
+    def test_cap_only_covers_trainer_recipes(self):
+        _, r = self.build({"5811": {"line": 165, "upTo": 300}})
+        self.assertEqual(r[1250796]["trainers"], [])        # vendor-only recipe
+        self.assertEqual(r[28327]["trainers"], [])          # quest + vendor, no trainer source
+        self.assertEqual(r[1255143]["trainers"], [5811])
+
+    def test_teaches_adds_the_trainer_source(self):
+        _, r = self.build({"2836": {"teaches": [28327]}})
+        self.assertIn("trainer", r[28327]["sources"])
+
+    def test_listed_once(self):
+        _, r = self.build({"2836": {"teaches": [2153, 2153]}, "5811": {"line": 165, "upTo": 50},
+                           "3365": {"teaches": [2153]}})
+        self.assertEqual(r[2153]["trainers"], [2836, 3365, 5811])
+
+    def test_malformed_entries_stop_the_build(self):
+        for bad in ({"teaches": [1], "upTo": 5, "line": 165}, {}, {"upTo": 5},
+                    {"line": 165, "upTo": 5, "exclusive": True}):
+            with self.assertRaisesRegex(ValueError, r"^trainers\[42\]: "):
+                self.build({"42": bad})
+
+    def test_trainer_npcs_and_entrances(self):
+        cat, _ = self.build({"2836": {"teaches": [2153]}, "11073": {"teaches": [3753]}})
+        self.assertEqual(cat["npcs"][2836]["faction"], "AH")
+        self.assertEqual(cat["npcs"][2836]["pos"]["map"], 1434)
+        self.assertEqual(cat["npcs"][11073]["pos"], {"instance": 70})
+        self.assertEqual(cat["instances"], {70: {"map": 1418, "x": 44.6, "y": 12.1}})
+
+    def test_instance_override(self):
+        cat, _ = self.build({"11073": {"teaches": [3753]}},
+                            {"70": {"map": 1418, "x": 65.2, "y": 43.5, "_note": "x"}})
+        self.assertEqual(cat["instances"], {70: {"map": 1418, "x": 65.2, "y": 43.5}})
+
+    def test_no_trainers_section(self):
+        recipes, ranks = whatstraining.load(self._wt())
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {}, {})
+        self.assertEqual(cat["trainersApplied"], [])
+        self.assertEqual(cat["instances"], {})
+        self.assertTrue(all(r["trainers"] == [] for r in cat["recipes"]))
+
+    def _wt(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Leatherworking.lua"), "w", encoding="utf-8") as f:
+            f.write(WT_SAMPLE)
+        return d
 
 
 def sample_fdb():
@@ -203,6 +334,44 @@ class ReportTests(unittest.TestCase):
         entries = [x for x in lines if x.startswith("- ")]
         self.assertEqual(entries, ["- Leatherworking `1255143` Pattern: Moonglow Boots: learn 45, yellow 40"])
 
+    def test_trainer_coverage(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Leatherworking.lua"), "w", encoding="utf-8") as f:
+            f.write(WT_SAMPLE)
+        recipes, ranks = whatstraining.load(d)
+        recipes.append(trainer_recipe(2153, 15, 50))
+        fdb = fake_fdb()
+        # 2153 gets three trainers: 2836 on a map, 11073 in Uldaman (entrance known), 5811 unknown to
+        # ForeverDB. 1255143 (trainer + vendor) gets none.
+        cat = merge.build(recipes, ranks, fdb, sla_rows(), {}, {"trainers": {
+            "2836": {"teaches": [2153]}, "11073": {"teaches": [2153]}, "5811": {"teaches": [2153]}}})
+        text = report.build_report(cat, {"sources": {}}, fdb)
+        self.assertIn("| Trainer recipes: a trainer known | 0 / 1 (0%) | 1 / 1 (100%) |", text)
+        lines = self.section(text, "## Trainer recipes with no trainer")
+        self.assertEqual(lines[0], "## Trainer recipes with no trainer (1)")
+        self.assertIn("Leatherworking 1.", lines)
+        self.assertEqual([x for x in lines if x.startswith("- ")],
+                         ["- Leatherworking `1255143` Pattern: Moonglow Boots"])
+        npc_line = next(x for x in text.splitlines() if x.startswith("NPCs: "))
+        self.assertTrue(npc_line.endswith(" Trainers: 3 (1 on a map, 1 in an instance with an entrance)."),
+                        npc_line)
+        lines = self.section(text, "## Trainers without a map position or entrance")
+        self.assertEqual(lines[0], "## Trainers without a map position or entrance (1)")
+        self.assertEqual([x for x in lines if x.startswith("- ")], ["- `5811` ?"])
+        lines = self.section(text, "## Trainer entries applied")
+        self.assertIn("- `2836`: teaches 1", lines)
+        self.assertIn("- `5811`: teaches 1", lines)
+
+    def test_no_trainer_entries_section_without_entries(self):
+        d = tempfile.mkdtemp()
+        with open(os.path.join(d, "Leatherworking.lua"), "w", encoding="utf-8") as f:
+            f.write(WT_SAMPLE)
+        recipes, ranks = whatstraining.load(d)
+        fdb = fake_fdb()
+        text = report.build_report(merge.build(recipes, ranks, fdb, sla_rows(), {}, {}), {"sources": {}}, fdb)
+        self.assertNotIn("## Trainer entries applied", text)
+        self.assertIn("## Trainers without a map position or entrance (0)", text)
+
 
 class SmallSampleTests(unittest.TestCase):
     def test_small_sample_rates(self):
@@ -216,6 +385,39 @@ class SmallSampleTests(unittest.TestCase):
         fdb.drops(500)
         fdb.drops(500)
         self.assertEqual(len(fdb.small_samples), 3)
+
+
+class ForeverDBTests(unittest.TestCase):
+    def fdb(self):
+        return ForeverDB({
+            "spz": {"c10278": {"1412": [386, 369], "1456": [394, 567]},
+                    "c1": {"1412": [1, 1, 2, 2], "1456": [3, 3]},
+                    "c2229": {"1416": [622, 825], "1424": [632, 207], "1454": [750, 342]}},
+            "umap": {"1412": ["Mulgore", 1414, 3, 2], "1456": ["Thunder Bluff", 1414, 3, 0],
+                     "1454": ["Orgrimmar", 1414, 3, 0], "1416": ["Alterac Mountains", 1415, 3, 2],
+                     "1424": ["Hillsbrad Foothills", 1415, 3, 2]},
+            "area": {"1337": ["Uldaman", 70, 0, 0, 0, 0], "1517": ["Uldaman", 0, 3, 0, 0, 0],
+                     "209": ["Shadowfang Keep", 33, 0, 16, 4, 0]},
+            "dng": {"1337": ["Uldaman", 3, [1418, 446, 121, 1418, 652, 435]],
+                    "209": ["Shadowfang Keep", 130, None]},
+        })
+
+    def test_tie_goes_to_the_capital(self):
+        self.assertEqual(self.fdb().position("c", 10278), {"map": 1456, "x": 39.4, "y": 56.7, "spawns": 1})
+
+    def test_no_capital_on_another_continent(self):
+        # Krusk: one point each in Alterac, Hillsbrad (Eastern Kingdoms) and Orgrimmar (Kalimdor, an artifact).
+        self.assertEqual(self.fdb().position("c", 2229)["map"], 1416)
+
+    def test_more_spawns_still_win(self):
+        self.assertEqual(self.fdb().position("c", 1)["map"], 1412)
+
+    def test_entrance_first_of_the_dungeon(self):
+        self.assertEqual(self.fdb().entrance(70), {"map": 1418, "x": 44.6, "y": 12.1})
+
+    def test_no_entrance(self):
+        self.assertIsNone(self.fdb().entrance(33))   # dng has no point
+        self.assertIsNone(self.fdb().entrance(999))  # no area on that map
 
 
 class CategoryTests(unittest.TestCase):
@@ -246,6 +448,33 @@ class EmitTests(unittest.TestCase):
         self.assertEqual(t["drops"], [[1, 2.5], [2]])
         self.assertEqual(t["dropTotal"], 5)
         self.assertNotIn("unknown", t)
+
+    def test_recipe_trainers(self):
+        t = emit_lua.recipe_table({"sources": ["trainer"], "trainerCost": 50, "trainers": [2836, 3355]})
+        self.assertEqual(t["trainers"], [2836, 3355])
+        self.assertEqual(list(t), ["src", "trainer", "trainers"])
+        self.assertNotIn("trainers", emit_lua.recipe_table({"sources": ["trainer"], "trainers": []}))
+
+    def test_emit_instances(self):
+        d = tempfile.mkdtemp()
+        recipes, ranks = whatstraining.load(self._wt_dir())
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {}, {})
+        cat["instances"] = {70: {"map": 1418, "x": 44.6, "y": 12.1}}
+        files = emit_lua.emit(cat, d, "test", {"client": "1.60.1.70959", "sources": {}})
+        self.assertEqual(files[files.index("NPCs.lua") + 1], "Instances.lua")
+        with open(os.path.join(d, "Instances.lua"), encoding="utf-8") as f:
+            self.assertIn("    [70] = { map = 1418, x = 44.6, y = 12.1 },", f.read())
+        with open(os.path.join(d, "Data.xml"), encoding="utf-8") as f:
+            self.assertIn('<Script file="Instances.lua"/>', f.read())
+
+    def test_emit_without_instances(self):
+        d = tempfile.mkdtemp()
+        recipes, ranks = whatstraining.load(self._wt_dir())
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {}, {})
+        del cat["instances"]
+        emit_lua.emit(cat, d, "test", {"client": "1.60.1.70959", "sources": {}})
+        with open(os.path.join(d, "Instances.lua"), encoding="utf-8") as f:
+            self.assertIn("ns.Data.Instances = {\n}", f.read())
 
     def test_emit_files(self):
         d = tempfile.mkdtemp()

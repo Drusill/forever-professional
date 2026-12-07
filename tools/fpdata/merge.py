@@ -13,7 +13,9 @@ Rules (see tools/README.md):
 - NPC / object / quest names and positions come from ForeverDB.
 - "auto" = learned with the profession (WhatsTraining autoLearned, or AcquireMethod 1).
   A recipe with no known source at all is flagged `unknown`.
-- tools/overrides.json is applied last and wins.
+- tools/overrides.json is applied last and wins. Its `trainers` section links trainer recipes to
+  trainer NPCs (an exact `teaches` list, or a `line` + `upTo` cap); those NPCs join the entities, and
+  the entrances of the instances they stand in come from ForeverDB (or the `instances` section).
 """
 NEW_SPELL_MIN = 1000000  # Forever's new recipe spells use IDs >= 1,000,000
 DROP_CAP = 12            # drop sources kept per recipe (highest rate first); total is kept
@@ -125,12 +127,48 @@ def merge_recipe(wt, fdb, sla):
         "containers": _sort_drops(list(containers.items()))[:DROP_CAP],
         "containerTotal": len(containers),
         "quests": quests,
+        "trainers": [],
         "unverified": unverified,
         "unknown": not types,
         "wtVendorAreas": {v["npc"]: v["areas"] for v in wt["vendors"] if v["areas"]},
         "wtVendorFaction": {v["npc"]: v["faction"] for v in wt["vendors"] if v.get("faction")},
     }
     return rec
+
+
+def _add_source(r, kind):
+    if kind not in r["sources"]:
+        r["sources"] = r["sources"] + [kind]
+    r["unverified"] = [u for u in r.get("unverified", []) if u != kind]
+    r["unknown"] = False
+
+
+def _add_vendors(r, npcs):
+    """addVendors: append vendors the baked list lacks (harvested in game), keeping the rest."""
+    vendors = list(r["vendors"])
+    for n in npcs:
+        if int(n) not in vendors:
+            vendors.append(int(n))
+    r["vendors"] = vendors
+    if vendors:
+        _add_source(r, "vendor")
+
+
+def _add_drops(r, entries):
+    """addDrops: append [npc] / [npc, chance%] drops the baked list lacks. An NPC that sells the
+    recipe item is never a drop, as in merge_recipe."""
+    drops = list(r["drops"])
+    listed = {n for n, _ in drops}
+    for e in entries:
+        n = int(e[0])
+        if n in listed or n in r["vendors"]:
+            continue
+        drops.append((n, e[1] if len(e) > 1 else None))
+        listed.add(n)
+    r["dropTotal"] = r.get("dropTotal", len(r["drops"])) + len(drops) - len(r["drops"])
+    r["drops"] = drops
+    if drops:
+        _add_source(r, "drop")
 
 
 def apply_overrides(recipes, overrides):
@@ -150,6 +188,12 @@ def apply_overrides(recipes, overrides):
         for field, value in patch.items():
             if field.startswith("_"):
                 continue
+            if field == "addVendors":
+                _add_vendors(r, value)
+                continue
+            if field == "addDrops":
+                _add_drops(r, value)
+                continue
             if field in ("drops", "objects", "containers"):
                 value = [(int(e[0]), e[1] if len(e) > 1 else None) for e in value]
                 if field == "drops":
@@ -163,10 +207,71 @@ def apply_overrides(recipes, overrides):
     return applied
 
 
+def _trainer_entries(overrides):
+    """{npcID: entry} of overrides["trainers"], validated: a malformed entry raises ValueError."""
+    out = {}
+    for key, e in (overrides.get("trainers") or {}).items():
+        if key.startswith("_"):
+            continue
+        where = "trainers[%s]: " % key
+        if not isinstance(e, dict):
+            raise ValueError(where + "an entry is an object")
+        if ("teaches" in e) == ("upTo" in e):
+            raise ValueError(where + "give exactly one of teaches or upTo")
+        if "upTo" in e and "line" not in e:
+            raise ValueError(where + "upTo needs line")
+        if e.get("exclusive") and "teaches" not in e:
+            raise ValueError(where + "exclusive needs teaches")
+        out[int(key)] = e
+    return out
+
+
+def apply_trainers(recipes, overrides):
+    """Set each recipe's trainers from overrides["trainers"]: [(npcID, what it gave)].
+
+    A `teaches` entry lists its recipes exactly (a recipe without a trainer source gains one); a cap
+    (`line` + `upTo`, optional `except`) covers that profession's trainer recipes up to `upTo`, except
+    the ones an `exclusive` entry teaches.
+    """
+    entries = _trainer_entries(overrides)
+    by_spell = {r["spell"]: r for r in recipes}
+    exclusive = set()
+    for e in entries.values():
+        if e.get("exclusive"):
+            exclusive.update(int(s) for s in e["teaches"])
+    found = {}  # spell -> set of NPC IDs
+    applied = []
+    for npc in sorted(entries):
+        e = entries[npc]
+        if "teaches" in e:
+            spells = sorted({int(s) for s in e["teaches"]})
+            known = [s for s in spells if s in by_spell]
+            missing = [s for s in spells if s not in by_spell]
+            for s in known:
+                _add_source(by_spell[s], "trainer")
+                found.setdefault(s, set()).add(npc)
+            what = "teaches %d" % len(known)
+            if missing:
+                what += ", %d unknown spells skipped (%s)" % (len(missing), ", ".join(map(str, missing)))
+        else:
+            skip = exclusive | {int(s) for s in e.get("except") or []}
+            covered = [r["spell"] for r in recipes
+                       if r["skillLine"] == int(e["line"]) and "trainer" in r["sources"]
+                       and r.get("learn") is not None and r["learn"] <= e["upTo"] and r["spell"] not in skip]
+            for s in covered:
+                found.setdefault(s, set()).add(npc)
+            what = "upTo %s: %d" % (e["upTo"], len(covered))
+        applied.append((npc, what))
+    for r in recipes:
+        r["trainers"] = sorted(found.get(r["spell"], ()))
+    return applied
+
+
 def _entity_ids(recipes):
     npcs, objs, quests = set(), set(), set()
     for r in recipes:
         npcs.update(r["vendors"])
+        npcs.update(r.get("trainers") or [])
         npcs.update(n for n, _ in r["drops"])
         objs.update(o for o, _ in r["objects"])
         quests.update(r["quests"])
@@ -227,6 +332,31 @@ def apply_npc_overrides(npcs, overrides):
             e["pos"] = {"instance": patch["instance"]}
 
 
+def build_instances(npcs, recipes, fdb, overrides):
+    """{instanceMap: {map, x, y}}: the entrance of every instance a trainer NPC stands in.
+
+    overrides["instances"][id] = {map, x, y} wins over ForeverDB's first entrance.
+    """
+    trainer_ids = set()
+    for r in recipes:
+        trainer_ids.update(r.get("trainers") or [])
+    ov = overrides.get("instances") or {}
+    out = {}
+    for n in sorted(trainer_ids):
+        pos = (npcs.get(n) or {}).get("pos") or {}
+        inst = pos.get("instance")
+        if inst is None or inst in out:
+            continue
+        patch = ov.get(str(inst))
+        if patch:
+            out[inst] = {"map": patch["map"], "x": patch["x"], "y": patch["y"]}
+            continue
+        entrance = fdb.entrance(inst)
+        if entrance:
+            out[inst] = entrance
+    return out
+
+
 def category_tree(recipes, categories):
     """Used categories plus all their ancestors, or {} if the table isn't available."""
     if not categories:
@@ -255,6 +385,7 @@ def unlisted_recipe_spells(recipes, ranks, sla):
 def build(wt_recipes, wt_ranks, fdb, sla, categories, overrides):
     recipes = [merge_recipe(r, fdb, sla) for r in wt_recipes]
     applied = apply_overrides(recipes, overrides or {})
+    trainers_applied = apply_trainers(recipes, overrides or {})
     npcs, objects, quests = build_entities(recipes, fdb)
     apply_npc_overrides(npcs, overrides or {})
     return {
@@ -266,5 +397,7 @@ def build(wt_recipes, wt_ranks, fdb, sla, categories, overrides):
         "categories": category_tree(recipes, categories),
         "categoriesAvailable": bool(categories),
         "overridesApplied": applied,
+        "trainersApplied": trainers_applied,
+        "instances": build_instances(npcs, recipes, fdb, overrides or {}),
         "unlisted": unlisted_recipe_spells(wt_recipes, wt_ranks, sla),
     }

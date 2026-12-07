@@ -48,6 +48,7 @@ def build_report(catalog, meta, fdb, list_limit=60):
         ("Drop recipes: a drop NPC on a map or in a known instance", lambda r: any(located(n) for n, _ in r["drops"]), lambda r: bool(r["drops"])),
         ("Drop recipes: a drop rate is known", lambda r: any(c is not None for _, c in r["drops"]), lambda r: bool(r["drops"])),
         ("Quest recipes: quest giver known", lambda r: all(catalog["quests"].get(q, {}).get("giverNpcs") or catalog["quests"].get(q, {}).get("giverObjects") for q in r["quests"]), lambda r: bool(r["quests"])),
+        ("Trainer recipes: a trainer known", lambda r: bool(r.get("trainers")), lambda r: "trainer" in r["sources"]),
     ):
         cells = []
         for new in (True, False):
@@ -58,9 +59,19 @@ def build_report(catalog, meta, fdb, list_limit=60):
     lines.append("Categories: %s." % ("%d categories with names (TradeSkillCategory)" % len(catalog["categories"])
                                      if catalog["categoriesAvailable"] else
                                      "IDs only. TradeSkillCategory wasn't available, so names come from the game at runtime"))
-    lines.append("NPCs: %d (%d on a map, %d more with only an instance). Objects: %d. Quests: %d." % (
-        len(npcs), sum(1 for n in npcs if has_pos(n)), sum(1 for n in npcs if located(n) and not has_pos(n)),
-        len(catalog["objects"]), len(catalog["quests"])))
+    instances = catalog.get("instances") or {}
+    trainer_ids = sorted({n for r in rs for n in r.get("trainers") or []})
+
+    def at_entrance(n):  # a trainer inside an instance whose entrance is baked
+        p = npcs.get(n, {}).get("pos") or {}
+        return "map" not in p and p.get("instance") in instances
+
+    lines.append("NPCs: %d (%d on a map, %d more with only an instance). Objects: %d. Quests: %d. "
+                 "Trainers: %d (%d on a map, %d in an instance with an entrance)." % (
+                     len(npcs), sum(1 for n in npcs if has_pos(n)), sum(1 for n in npcs if located(n) and not has_pos(n)),
+                     len(catalog["objects"]), len(catalog["quests"]),
+                     len(trainer_ids), sum(1 for n in trainer_ids if has_pos(n)),
+                     sum(1 for n in trainer_ids if at_entrance(n))))
     lines.append("Drop rates set aside for a small sample (fewer than %d drops seen): %d." % (
         MIN_OBSERVED_DROPS, len(fdb.small_samples)))
 
@@ -84,6 +95,28 @@ def build_report(catalog, meta, fdb, list_limit=60):
     if len(unknown) > list_limit:
         lines.append("- ... and %d more" % (len(unknown) - list_limit))
 
+    untrained = [r for r in rs if "trainer" in r["sources"] and not r.get("trainers")]
+    lines += ["", "## Trainer recipes with no trainer (%d)" % len(untrained), "",
+              "The recipe card says only \"Trainer\". Add a `trainers` entry in `tools/overrides.json` "
+              "(the harvest export proposes them from trainer windows seen in game).", ""]
+    per = Counter(r["skillLine"] for r in untrained)
+    lines.append(", ".join("%s %d" % (PROFESSIONS[k][1], v)
+                           for k, v in sorted(per.items(), key=lambda kv: PROFESSIONS[kv[0]][1])) + "."
+                 if per else "None.")
+    for r in sorted(untrained, key=lambda r: (not r["new"], r["skillLine"], r["learn"] or 0, r["spell"]))[:list_limit]:
+        lines.append("- " + recipe_label(r))
+    if len(untrained) > list_limit:
+        lines.append("- ... and %d more" % (len(untrained) - list_limit))
+
+    lost = [n for n in trainer_ids if not has_pos(n) and not at_entrance(n)]
+    lines += ["", "## Trainers without a map position or entrance (%d)" % len(lost), "",
+              "Their cards have no waypoint. Fix the position in the `npcs` section, or the entrance in "
+              "`instances`.", ""]
+    for n in lost[:list_limit]:
+        lines.append("- `%d` %s" % (n, npcs.get(n, {}).get("name") or "?"))
+    if len(lost) > list_limit:
+        lines.append("- ... and %d more" % (len(lost) - list_limit))
+
     # The learn level comes from WhatsTraining (Classic values), the thresholds from Forever's client.
     above = [r for r in rs if r["learn"] and r["yellow"] and r["learn"] > r["yellow"]]
     lines += ["", "## Learn level above the yellow threshold (%d)" % len(above), "",
@@ -104,4 +137,8 @@ def build_report(catalog, meta, fdb, list_limit=60):
         lines += ["", "## Overrides applied", ""]
         for spell, what in catalog["overridesApplied"]:
             lines.append("- `%d`: %s" % (spell, what))
+    if catalog.get("trainersApplied"):
+        lines += ["", "## Trainer entries applied", ""]
+        for npc, what in catalog["trainersApplied"]:
+            lines.append("- `%d`: %s" % (npc, what))
     return "\n".join(lines) + "\n"
