@@ -54,7 +54,7 @@ Recipe sources come from these open projects:
 - [ForeverDB](https://github.com/foreverfraddons/forever-db) (GPL-3.0, with Drop Tables loot counts under CC BY-SA 4.0): drops, vendors, quests, NPC names, map positions and translations
 - [AllTheThings](https://github.com/ATTWoWAddon/AllTheThings) (MIT licence): skill levels and categories from the Forever game files
 
-Forever is new, so about 100 recipes don't have a known source yet, and most new drops have no known drop rate. The data improves with each update.
+Forever is new, so about 100 recipes don't have a known source yet, and most new drops have no known drop rate. Trainers are known for only some trainer recipes, so far all seen by Horde characters: a recipe with none shows only the trainer and its cost, and one with a single known trainer may add that other trainers could teach it too. The data improves with each update.
 
 **Help fill the gaps.** While you play, the addon quietly notes recipe sources its data doesn't have yet: a vendor selling a recipe, a creature that dropped one, the recipes a trainer lists. It shows nothing and sends nothing; the notes stay in your SavedVariables file. If you'd like to contribute them, send `World of Warcraft\_forever_\WTF\Account\<your account>\SavedVariables\ForeverProfessional.lua` through an issue or the CurseForge page (the file also holds your characters' names and professions). To stop it, untick **Data → Record recipe sources the addon lacks** in the options.
 
