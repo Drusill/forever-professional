@@ -6,9 +6,11 @@ local L = ns.L
 local UI = ns.UI
 
 local W, PAD, ROW_H, HEADER_H, GAP, INDENT = 320, 14, 22, 18, 8, 18
+local BOX_W = 24   -- a check row's box and the gap before its label: a note lines up with the label
 local CONFIRM_SECONDS = 5   -- how long "Forget all craft / buy choices" waits for its second click
 
--- Rows in display order. A row without get/set is a boolean in ns.db named by its key.
+-- Rows in display order. A row without get/set is a boolean in ns.db named by its key; a note is
+-- grey text under the row, shown whatever the setting.
 local function Rows()
     return {
         { group = L.OPTIONS_MINIMAP, key = "minimap", label = L.OPTIONS_SHOW_MINIMAP,
@@ -22,7 +24,7 @@ local function Rows()
         { key = "tooltipUsedInNames", label = L.OPTIONS_USED_IN_NAMES, indent = INDENT,
             enabledBy = "tooltipUsedIn" },
         -- Data harvest (Harvest.lua): off stops recording; saved sightings stay.
-        { group = L.OPTIONS_DATA, key = "harvest", label = L.OPTIONS_HARVEST },
+        { group = L.OPTIONS_DATA, key = "harvest", label = L.OPTIONS_HARVEST, note = L.OPTIONS_DATA_NOTE },
     }
 end
 
@@ -125,6 +127,16 @@ local function Create()
         f.rows[def.key] = r
         f.order[#f.order + 1] = r
         y = y + ROW_H
+        if def.note then
+            local n = f:CreateFontString(nil, "OVERLAY", "GameFontDisableSmall")
+            n:SetPoint("TOPLEFT", PAD + r.indent + BOX_W, -y)
+            n:SetWidth(W - 2 * PAD - r.indent - BOX_W)
+            n:SetJustifyH("LEFT")
+            n:SetWordWrap(true)
+            n:SetText(def.note)
+            r.note = n
+            y = y + n:GetStringHeight() + 2
+        end
     end
     y = CreateForget(f, y + GAP)
     f.contentBottom = y + PAD
