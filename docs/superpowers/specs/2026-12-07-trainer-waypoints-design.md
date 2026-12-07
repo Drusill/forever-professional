@@ -1,6 +1,7 @@
 # Trainer locations and waypoints for trainer recipes: design
 
-Date: 2026-12-07. Issue: #17. Status: approved 2026-12-07. Release: 0.3.0, before #25.
+Date: 2026-12-07. Issue: #17. Status: approved 2026-12-07, amended after the final review the same day (see "Changes after the final
+review"). Release: 0.3.0, before #25.
 
 ## Intent
 
@@ -145,7 +146,8 @@ The maintainer picked A, with one card per trainer.
 - **Dungeon trainer** (instance position, entrance in `ns.Data.Instances`): detail `cost · Uldaman` (the
   instance name from `ZoneName`), waypoint to the entrance, named "Uldaman entrance" in the "Waypoint set"
   chat line. Without a known entrance it keeps today's "Dungeon" badge and no waypoint.
-- **Order**: by zone name, then trainer name (localized, at render time).
+- **Order**: capital cities' trainers first, then by zone name, then trainer name (localized, at render
+  time). Amended: see "Changes after the final review".
 - **Recipe list row** (`PrimarySource`): with exactly one usable trainer, "Trainer · Brikk Keencraft
   (Stranglethorn Vale)" instead of "Trainer · cost", so single-trainer recipes stand out in the list.
   Otherwise unchanged. A trainer still counts as one source entry for the "+N" count, so a common recipe
@@ -244,6 +246,27 @@ pairs.
 - Function names, where the trainer pass sits in `merge.build`, and how addon tests get trainer data
   (rebuilt data or test tables injected into `ns.Data`).
 - The exact report wording and list limits.
+
+## Changes after the final review (approved by the maintainer 2026-12-07)
+
+The review counted the rows that named a single trainer with the first data: 181 for Horde and 223 for
+Alliance. Most were only the one trainer *known*: all 81 Horde Tailoring recipes, Linen included, read
+"Trainer · Meilosh (Felwood)", and Alliance beginners were sent to Brikk or Annora. The maintainer chose:
+
+- **Evidence rule.** The row names the one usable trainer only when the data knows another trainer of
+  that profession the character can use. Trainer lists are complete, so that trainer doesn't teach the
+  recipe. Otherwise the row stays "Trainer · cost". With the first data: Horde 99 rows (Brikk, Borgosh,
+  Annora, Nogg, Karolek), Alliance 0.
+- **Hint card.** Under the same condition, the detail pane adds a dimmed card after the trainer's:
+  "Other trainers", "Other <Profession> trainers may teach it too". It has no waypoint.
+- **Capital cities first.** Trainer cards list capital-city trainers first, so a Linen recipe leads with
+  the Orgrimmar tailor, not Meilosh, once both are known.
+- **Capital tie-break per continent.** A capital's map wins a spawn-point tie only over a map of the same
+  continent. Krusk (2229, quest 498) has one stray Orgrimmar point next to two Eastern Kingdoms ones and
+  had moved to Orgrimmar.
+
+Data to gather: Horde city trainers for Tailoring (Magar, 3363) and Fishing (Lumak, 3332). New Alliance
+characters can only open Journeyman trainers (lists up to about 50).
 
 ## Left out
 
