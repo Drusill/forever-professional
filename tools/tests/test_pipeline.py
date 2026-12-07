@@ -403,6 +403,33 @@ class EmitTests(unittest.TestCase):
         self.assertEqual(t["dropTotal"], 5)
         self.assertNotIn("unknown", t)
 
+    def test_recipe_trainers(self):
+        t = emit_lua.recipe_table({"sources": ["trainer"], "trainerCost": 50, "trainers": [2836, 3355]})
+        self.assertEqual(t["trainers"], [2836, 3355])
+        self.assertEqual(list(t), ["src", "trainer", "trainers"])
+        self.assertNotIn("trainers", emit_lua.recipe_table({"sources": ["trainer"], "trainers": []}))
+
+    def test_emit_instances(self):
+        d = tempfile.mkdtemp()
+        recipes, ranks = whatstraining.load(self._wt_dir())
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {}, {})
+        cat["instances"] = {70: {"map": 1418, "x": 44.6, "y": 12.1}}
+        files = emit_lua.emit(cat, d, "test", {"client": "1.60.1.70959", "sources": {}})
+        self.assertEqual(files[files.index("NPCs.lua") + 1], "Instances.lua")
+        with open(os.path.join(d, "Instances.lua"), encoding="utf-8") as f:
+            self.assertIn("    [70] = { map = 1418, x = 44.6, y = 12.1 },", f.read())
+        with open(os.path.join(d, "Data.xml"), encoding="utf-8") as f:
+            self.assertIn('<Script file="Instances.lua"/>', f.read())
+
+    def test_emit_without_instances(self):
+        d = tempfile.mkdtemp()
+        recipes, ranks = whatstraining.load(self._wt_dir())
+        cat = merge.build(recipes, ranks, fake_fdb(), sla_rows(), {}, {})
+        del cat["instances"]
+        emit_lua.emit(cat, d, "test", {"client": "1.60.1.70959", "sources": {}})
+        with open(os.path.join(d, "Instances.lua"), encoding="utf-8") as f:
+            self.assertIn("ns.Data.Instances = {\n}", f.read())
+
     def test_emit_files(self):
         d = tempfile.mkdtemp()
         recipes, ranks = whatstraining.load(self._wt_dir())
