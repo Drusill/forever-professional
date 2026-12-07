@@ -576,16 +576,32 @@ local function LineOf(rec)
     return lineOf[rec]
 end
 
+-- A trainer list that goes past this learn level is a full city trainer's (Expert or higher): its not
+-- teaching a recipe above its range still says the recipe comes from somewhere special. Journeyman
+-- lists stop around 50.
+local EXPERT_LIST = 125
+
 -- Is `only`, the one trainer of the recipe `faction` can use, really the one to visit? Only when the
--- data knows another trainer of the profession that `faction` can use: trainer lists are complete
--- (harvested or checked by hand), so that trainer doesn't teach it. Otherwise the data may just be
--- missing the nearer trainers (the Linen recipes once named only Meilosh, in Felwood).
+-- data knows another trainer of the profession that `faction` can use, whose list covers the recipe's
+-- level: it starts at or below it, and reaches it or goes past EXPERT_LIST. Trainer lists are complete
+-- (harvested or checked by hand), so that trainer doesn't teach it. A Journeyman's list proves nothing
+-- about a level-200 recipe, nor a Weaponsmith's (210-235) about a level-15 one. Otherwise the data may
+-- just be missing the nearer trainers (the Linen recipes once named only Meilosh, in Felwood).
 local function OnlyIsEvident(rec, only, faction)
     local line = LineOf(rec)
+    local lo, hi = {}, {}  -- learn range of each other usable trainer's list
     for _, r in pairs(line and ns.Data.Recipes[line] or {}) do
+        local learn = r.learn or 0
         for _, id in ipairs(r.trainers or {}) do
-            if id ~= only and M.Usable(id, faction) then return true end
+            if id ~= only and M.Usable(id, faction) then
+                lo[id] = math.min(lo[id] or learn, learn)
+                hi[id] = math.max(hi[id] or learn, learn)
+            end
         end
+    end
+    local learn = rec.learn or 0
+    for id, low in pairs(lo) do
+        if low <= learn and (learn <= hi[id] or hi[id] >= EXPERT_LIST) then return true end
     end
     return false
 end

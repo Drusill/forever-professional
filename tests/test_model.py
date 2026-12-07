@@ -328,22 +328,27 @@ class TrainerCardsTest(unittest.TestCase):
         cls.a.login()
         cls.a.inject(TRAINER_FIXTURES)
         cls.M = cls.a.ns.Model
-        cls.rec = cls.a.ns.Data.Recipes[171][2329]
-        cls.other_rec = cls.a.ns.Data.Recipes[171][3170]  # another Alchemy trainer recipe
+        cls.rec = cls.a.ns.Data.Recipes[171][2329]  # learn 15
+        # Two other Alchemy recipes: the list of the trainers `known` makes known runs between them.
+        cls.others = (cls.a.ns.Data.Recipes[171][3170], cls.a.ns.Data.Recipes[171][7183])
 
     def setUp(self):
-        self.saved = (self.rec.trainers, self.rec.trainer)
+        self.saved = (self.rec.trainers, self.rec.trainer, self.rec.learn)
+        self.saved_others = [(r.trainers, r.learn) for r in self.others]
 
     def tearDown(self):
-        self.rec.trainers, self.rec.trainer = self.saved
-        self.other_rec.trainers = None
+        self.rec.trainers, self.rec.trainer, self.rec.learn = self.saved
+        for r, (trainers, learn) in zip(self.others, self.saved_others):
+            r.trainers, r.learn = trainers, learn
 
     def use(self, *npcs):
         self.rec.trainers = self.a.lua.table_from(list(npcs))
 
-    def known(self, *npcs):
-        """Make more Alchemy trainers known, through another recipe they teach."""
-        self.other_rec.trainers = self.a.lua.table_from(list(npcs))
+    def known(self, *npcs, span=(15, 15)):
+        """Make more Alchemy trainers known: their lists run from span[0] to span[1] (learn levels)."""
+        for r, learn in zip(self.others, span):
+            r.trainers = self.a.lua.table_from(list(npcs))
+            r.learn = learn
 
     def all_cards(self, faction="Horde"):
         return lua_list(self.M.SourceCards(self.rec, faction).cards)
@@ -452,6 +457,42 @@ class TrainerCardsTest(unittest.TestCase):
         self.use(900004)
         self.known(900001)
         self.assertEqual(self.ps(), ("trainer", "Trainer · Dungeon Smith (Instance 70)", 0))
+
+    # The span rule: the other trainer's list proves something only for levels it covers. A list that
+    # goes past 125 (an Expert's) covers everything above it; one that starts higher proves nothing below.
+
+    def test_journeyman_list_proves_only_its_range(self):
+        self.use(900003)
+        self.known(900001, span=(1, 50))
+        self.rec.learn = 205
+        self.assertEqual(self.ps(), ("trainer", "Trainer · 50" + COPPER, 0))
+        self.assertTrue(any(c.hint for c in self.all_cards()))
+        self.rec.learn = 40
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
+
+    def test_expert_list_proves_above_its_range(self):
+        self.use(900003)
+        self.known(900001, span=(1, 150))
+        self.rec.learn = 205
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
+        self.assertFalse(any(c.hint for c in self.all_cards()))
+
+    def test_list_reaching_the_expert_line(self):
+        self.use(900003)
+        self.rec.learn = 205
+        self.known(900001, span=(1, 124))
+        self.assertEqual(self.ps(), ("trainer", "Trainer · 50" + COPPER, 0))
+        self.known(900001, span=(1, 125))
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
+
+    def test_specialization_list_proves_nothing_below_it(self):
+        self.use(900003)
+        self.known(900001, span=(210, 235))  # a Weaponsmith-like list
+        for learn in (15, 205):
+            self.rec.learn = learn
+            self.assertEqual(self.ps(), ("trainer", "Trainer · 50" + COPPER, 0), learn)
+        self.rec.learn = 220
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
 
     def test_hint_card_without_evidence(self):
         self.use(900003)
