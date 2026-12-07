@@ -256,6 +256,31 @@ class SmallSampleTests(unittest.TestCase):
         self.assertEqual(len(fdb.small_samples), 3)
 
 
+class ForeverDBTests(unittest.TestCase):
+    def fdb(self):
+        return ForeverDB({
+            "spz": {"c10278": {"1412": [386, 369], "1456": [394, 567]},
+                    "c1": {"1412": [1, 1, 2, 2], "1456": [3, 3]}},
+            "area": {"1337": ["Uldaman", 70, 0, 0, 0, 0], "1517": ["Uldaman", 0, 3, 0, 0, 0],
+                     "209": ["Shadowfang Keep", 33, 0, 16, 4, 0]},
+            "dng": {"1337": ["Uldaman", 3, [1418, 446, 121, 1418, 652, 435]],
+                    "209": ["Shadowfang Keep", 130, None]},
+        })
+
+    def test_tie_goes_to_the_capital(self):
+        self.assertEqual(self.fdb().position("c", 10278), {"map": 1456, "x": 39.4, "y": 56.7, "spawns": 1})
+
+    def test_more_spawns_still_win(self):
+        self.assertEqual(self.fdb().position("c", 1)["map"], 1412)
+
+    def test_entrance_first_of_the_dungeon(self):
+        self.assertEqual(self.fdb().entrance(70), {"map": 1418, "x": 44.6, "y": 12.1})
+
+    def test_no_entrance(self):
+        self.assertIsNone(self.fdb().entrance(33))   # dng has no point
+        self.assertIsNone(self.fdb().entrance(999))  # no area on that map
+
+
 class CategoryTests(unittest.TestCase):
     def test_tree_from_wago_csv(self):
         d = tempfile.mkdtemp()
