@@ -11,7 +11,7 @@ Blizzard's profession window only lists the recipes you have learned. ForeverPro
 - **Every profession.** Browse all recipes by category, in their difficulty colour for your skill. Filter by All, Learned or Missing, or search by name.
 - **Filters.** Narrow the list to recipes that still give you skill, recipes you can learn now, recipes from a trainer, vendor, drop, quest or other source, or recipes new in Forever. Your choices are remembered.
 - **Where to get it.** Each recipe you don't know leads with its sources:
-  - trainers, with the training cost
+  - trainers, with the training cost and, where known, the trainers your faction can use, each with its zone (a trainer inside a dungeon gives the dungeon, and its waypoint goes to the entrance)
   - vendors, with any reputation or Merchant's Favor requirement
   - quests, with their level
   - drops, with the drop rate when it is known

@@ -525,6 +525,39 @@ local function PickQuest(qids, faction)
     return M.QuestName(qids[1]) .. (side and (M.SEP .. side) or "")
 end
 
+-- The trainers of a recipe that a character of `faction` can use, by zone name, then name; an NPC
+-- whose zone isn't known comes last. Each NPC once.
+function M.Trainers(rec, faction)
+    local out, keys = {}, {}
+    for _, id in ipairs(rec.trainers or {}) do
+        if not keys[id] and M.Usable(id, faction) then
+            keys[id] = { zone = M.ZoneName(ns.Data.NPCs and ns.Data.NPCs[id]), name = M.NPCName(id) }
+            out[#out + 1] = id
+        end
+    end
+    table.sort(out, function(a, b)
+        local ka, kb = keys[a], keys[b]
+        if (ka.zone == nil) ~= (kb.zone == nil) then return kb.zone == nil end
+        if ka.zone ~= kb.zone then return ka.zone < kb.zone end
+        if ka.name ~= kb.name then return ka.name < kb.name end
+        return a < b
+    end)
+    return out
+end
+
+-- The recipe's only trainer usable by `faction`, or nil when there are none or several. Cheap enough
+-- for every row: no zone lookups, no sorting.
+local function OnlyTrainer(rec, faction)
+    local only
+    for _, id in ipairs(rec.trainers or {}) do
+        if id ~= only and M.Usable(id, faction) then
+            if only then return nil end
+            only = id
+        end
+    end
+    return only
+end
+
 local function ContainerName(itemID)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
     return name or L.A_CONTAINER
@@ -536,6 +569,9 @@ local function PrimaryText(rec, t, faction)
     if t == "crafted" then return L.SRC_CRAFTED end
     if t == "worldObject" then return L.SRC_WORLDOBJECT end
     if t == "trainer" then
+        -- One trainer to visit: name it, so single-trainer recipes stand out in the list.
+        local only = OnlyTrainer(rec, faction)
+        if only then return L.ROW_TRAINER:format(NPCWhere(only)) end
         return rec.trainer and L.ROW_TRAINER:format(M.Money(rec.trainer)) or L.SRC_TRAINER
     end
     if t == "vendor" then
@@ -581,7 +617,8 @@ end
 --   { teach = {itemID...}, cards = {card...}, requirements = {string...}, notes = {string...} }
 --   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean }
 -- Cards follow PRIMARY_ORDER (easiest first); vendors and quests list what `faction` can use first,
--- drops keep data order (best chance first).
+-- drops keep data order (best chance first). Trainers: only those `faction` can use, by zone; with
+-- none known, one plain "Trainer" card.
 
 -- Join the non-empty arguments with M.SEP.
 local function JoinSep(...)
@@ -608,16 +645,23 @@ local function ZoneAt(rec)
     return zone and (zone .. Coords(rec)) or nil
 end
 
-local function NPCCard(kind, npcID, rate)
+-- A vendor, drop or trainer card. `lead` starts the detail line: a drop rate or a training cost.
+local function NPCCard(kind, npcID, lead)
     local npc = ns.Data.NPCs and ns.Data.NPCs[npcID]
     local name = M.NPCName(npcID)
     local title = (npc and npc.sub) and (name .. " <" .. npc.sub .. ">") or name
     -- The faction tag only means something for friendly NPCs; on a mob it says who it's friendly to.
     local tag = kind == "vendor" and npc and FACTION_TAG[npc.faction] or nil
+    local waypoint = Waypoint(npc, name)
+    if not waypoint and kind == "trainer" and npc and npc.instance then
+        -- A trainer inside a dungeon: the pin goes to the dungeon's entrance.
+        local entrance = ns.Data.Instances and ns.Data.Instances[npc.instance]
+        waypoint = Waypoint(entrance, L.ENTRANCE:format(M.ZoneName(npc) or L.DUNGEON))
+    end
     return {
         type = kind, title = title,
-        detail = JoinSep(rate, tag, ZoneAt(npc)),
-        waypoint = Waypoint(npc, name),
+        detail = JoinSep(lead, tag, ZoneAt(npc)),
+        waypoint = waypoint,
         instance = (npc and npc.instance and not npc.map) and true or false,
     }
 end
@@ -640,7 +684,11 @@ function M.SourceCards(rec, faction)
 
     if Has(src, "auto") then Add({ type = "auto", title = L.SRC_AUTO }) end
     if rec.trainer or Has(src, "trainer") then
-        Add({ type = "trainer", title = L.SRC_TRAINER, detail = rec.trainer and M.Money(rec.trainer) or nil })
+        -- One card per trainer the character can use; never name a trainer the data doesn't know.
+        local cost = rec.trainer and M.Money(rec.trainer) or nil
+        local trainers = M.Trainers(rec, faction)
+        for _, id in ipairs(trainers) do Add(NPCCard("trainer", id, cost)) end
+        if #trainers == 0 then Add({ type = "trainer", title = L.SRC_TRAINER, detail = cost }) end
     end
     for _, id in ipairs(UsableFirst(rec.vendors or {}, function(id) return M.Usable(id, faction) end)) do
         Add(NPCCard("vendor", id))

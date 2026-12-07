@@ -113,6 +113,7 @@ L.GET_FROM = "Get %s from:"
 L.DUNGEON = "Dungeon"
 
 L.WAYPOINT = "Waypoint"
+L.ENTRANCE = "%s entrance"  -- waypoint name of a dungeon's entrance: "Uldaman entrance"
 L.WAYPOINT_SET = "Waypoint set: %s (%s %.1f, %.1f)."
 L.WAYPOINT_FAILED = "Can't set a waypoint on that map."
 

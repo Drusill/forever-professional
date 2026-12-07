@@ -4,7 +4,7 @@ import pathlib
 import unittest
 
 sys.path.insert(0, str(pathlib.Path(__file__).resolve().parent))
-from harness import Addon, lua_list, plain  # noqa: E402
+from harness import TRAINER_FIXTURES, Addon, lua_list, plain  # noqa: E402
 
 LEARNED = "mock.learned = { [2329] = true, [3170] = true, [7183] = true }"
 GOLD = r"|TInterface\MoneyFrame\UI-GoldIcon:0:0:2:0|t"
@@ -317,6 +317,109 @@ class SourceCardsTest(unittest.TestCase):
             for spell, rec in self.R[line].items():
                 s = self.M.SourceCards(rec, "Horde")
                 self.assertTrue(lua_list(s.cards) or lua_list(s.notes), (line, spell))
+
+
+class TrainerCardsTest(unittest.TestCase):
+    """Trainer cards and rows (#17), on injected trainers (mock zone names: "Map <id>", "Instance <id>")."""
+
+    @classmethod
+    def setUpClass(cls):
+        cls.a = Addon()
+        cls.a.login()
+        cls.a.inject(TRAINER_FIXTURES)
+        cls.M = cls.a.ns.Model
+        cls.rec = cls.a.ns.Data.Recipes[171][2329]
+
+    def setUp(self):
+        self.saved = (self.rec.trainers, self.rec.trainer)
+
+    def tearDown(self):
+        self.rec.trainers, self.rec.trainer = self.saved
+
+    def use(self, *npcs):
+        self.rec.trainers = self.a.lua.table_from(list(npcs))
+
+    def cards(self, faction="Horde"):
+        return [c for c in lua_list(self.M.SourceCards(self.rec, faction).cards) if c.type == "trainer"]
+
+    def ps(self, faction="Horde"):
+        p = self.M.PrimarySource(self.rec, faction)
+        return p.type, plain(p.text), p.more
+
+    def test_usable_trainers_by_zone(self):
+        cards = self.cards("Horde")
+        self.assertEqual([c.title for c in cards], ["Neutral Smith <Master Blacksmith>", "Horde Smith <Blacksmith>"])
+        self.assertEqual([c.detail for c in cards], ["50" + COPPER + " · Map 1434 (29.0, 75.6)",
+                                                     "50" + COPPER + " · Map 1454 (82.4, 23.0)"])
+        w = cards[1].waypoint
+        self.assertEqual((w.map, w.x, w.y, w.name), (1454, 82.4, 23, "Horde Smith"))
+        self.assertFalse(cards[1].instance)
+
+    def test_alliance_and_no_faction(self):
+        self.assertEqual([c.title.split(" <")[0] for c in self.cards("Alliance")], ["Neutral Smith", "Ally Smith"])
+        self.assertEqual([c.title.split(" <")[0] for c in self.cards(None)],
+                         ["Neutral Smith", "Horde Smith", "Ally Smith"])
+
+    def test_only_other_faction_trainers(self):
+        self.use(900002)
+        cards = self.cards("Horde")
+        self.assertEqual([(c.type, c.title, c.detail) for c in cards], [("trainer", "Trainer", "50" + COPPER)])
+        self.assertIsNone(cards[0].waypoint)
+
+    def test_dungeon_trainer_entrance(self):
+        self.use(900004)
+        c = self.cards()[0]
+        self.assertEqual(c.detail, "50" + COPPER + " · Instance 70")
+        self.assertEqual((c.waypoint.map, c.waypoint.x, c.waypoint.y, c.waypoint.name),
+                         (1418, 44.6, 12.1, "Instance 70 entrance"))
+        self.assertTrue(c.instance)
+
+    def test_dungeon_trainer_without_entrance(self):
+        self.use(900005)
+        c = self.cards()[0]
+        self.assertIsNone(c.waypoint)
+        self.assertTrue(c.instance)
+        self.assertEqual(c.detail, "50" + COPPER + " · Instance 4242")
+
+    def test_no_cost(self):
+        self.rec.trainer = None
+        self.use(900003)
+        self.assertEqual(self.cards()[0].detail, "Map 1434 (29.0, 75.6)")
+
+    def test_npc_unknown_to_the_data(self):
+        self.use(900099)
+        c = self.cards()[0]
+        self.assertEqual((c.title, c.detail), ("NPC #900099", "50" + COPPER))
+        self.assertIsNone(c.waypoint)
+        self.assertFalse(c.instance)
+
+    def test_unknown_npc_sorts_last(self):
+        self.use(900099, 900003)
+        self.assertEqual([c.title for c in self.cards()], ["Neutral Smith <Master Blacksmith>", "NPC #900099"])
+
+    def test_trainer_listed_once_among_cards(self):
+        self.assertEqual(len(self.cards()), 2)
+
+    def test_trainers_function(self):
+        self.assertEqual(lua_list(self.M.Trainers(self.rec, "Horde")), [900003, 900001])
+        self.use()
+        self.assertEqual(lua_list(self.M.Trainers(self.rec, "Horde")), [])
+
+    def test_row_single_trainer(self):
+        self.use(900003)
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
+
+    def test_row_single_usable_trainer(self):
+        self.use(900002, 900003)  # Ally Smith isn't usable by a Horde character
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
+
+    def test_row_several_trainers(self):
+        self.use(900001, 900003)
+        self.assertEqual(self.ps(), ("trainer", "Trainer · 50" + COPPER, 0))
+
+    def test_row_dungeon_trainer(self):
+        self.use(900004)
+        self.assertEqual(self.ps(), ("trainer", "Trainer · Dungeon Smith (Instance 70)", 0))
 
 
 if __name__ == "__main__":
