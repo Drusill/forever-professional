@@ -26,8 +26,10 @@ alchemy.recipes, alchemy.new = alchemy.recipes + 1, alchemy.new + 1
 
 # Trainer cards (#17): tests inject these with Addon.inject, so they don't follow the real overrides.
 # Alchemy recipe 2329 is a 50-copper trainer recipe; 900005 stands in an instance with no known entrance.
+# No other Alchemy recipe has trainers, so the only trainers known for Alchemy are these three.
 TRAINER_FIXTURES = """
 local ns = ...
+for _, r in pairs(ns.Data.Recipes[171]) do r.trainers = nil end
 ns.Data.NPCs[900001] = { name = "Horde Smith", sub = "Blacksmith", faction = "H", map = 1454, x = 82.4, y = 23 }
 ns.Data.NPCs[900002] = { name = "Ally Smith", faction = "A", map = 1455, x = 52.6, y = 41.5 }
 ns.Data.NPCs[900003] = { name = "Neutral Smith", sub = "Master Blacksmith", faction = "AH", map = 1434, x = 29, y = 75.6 }

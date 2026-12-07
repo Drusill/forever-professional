@@ -329,42 +329,57 @@ class TrainerCardsTest(unittest.TestCase):
         cls.a.inject(TRAINER_FIXTURES)
         cls.M = cls.a.ns.Model
         cls.rec = cls.a.ns.Data.Recipes[171][2329]
+        cls.other_rec = cls.a.ns.Data.Recipes[171][3170]  # another Alchemy trainer recipe
 
     def setUp(self):
         self.saved = (self.rec.trainers, self.rec.trainer)
 
     def tearDown(self):
         self.rec.trainers, self.rec.trainer = self.saved
+        self.other_rec.trainers = None
 
     def use(self, *npcs):
         self.rec.trainers = self.a.lua.table_from(list(npcs))
 
+    def known(self, *npcs):
+        """Make more Alchemy trainers known, through another recipe they teach."""
+        self.other_rec.trainers = self.a.lua.table_from(list(npcs))
+
+    def all_cards(self, faction="Horde"):
+        return lua_list(self.M.SourceCards(self.rec, faction).cards)
+
     def cards(self, faction="Horde"):
-        return [c for c in lua_list(self.M.SourceCards(self.rec, faction).cards) if c.type == "trainer"]
+        return [c for c in self.all_cards(faction) if c.type == "trainer" and not c.hint]
 
     def ps(self, faction="Horde"):
         p = self.M.PrimarySource(self.rec, faction)
         return p.type, plain(p.text), p.more
 
-    def test_usable_trainers_by_zone(self):
+    def test_capital_trainers_first(self):
         cards = self.cards("Horde")
-        self.assertEqual([c.title for c in cards], ["Neutral Smith <Master Blacksmith>", "Horde Smith <Blacksmith>"])
-        self.assertEqual([c.detail for c in cards], ["50" + COPPER + " · Map 1434 (29.0, 75.6)",
-                                                     "50" + COPPER + " · Map 1454 (82.4, 23.0)"])
-        w = cards[1].waypoint
+        self.assertEqual([c.title for c in cards], ["Horde Smith <Blacksmith>", "Neutral Smith <Master Blacksmith>"])
+        self.assertEqual([c.detail for c in cards], ["50" + COPPER + " · Map 1454 (82.4, 23.0)",
+                                                     "50" + COPPER + " · Map 1434 (29.0, 75.6)"])
+        w = cards[0].waypoint
         self.assertEqual((w.map, w.x, w.y, w.name), (1454, 82.4, 23, "Horde Smith"))
-        self.assertFalse(cards[1].instance)
+        self.assertFalse(cards[0].instance)
 
     def test_alliance_and_no_faction(self):
-        self.assertEqual([c.title.split(" <")[0] for c in self.cards("Alliance")], ["Neutral Smith", "Ally Smith"])
+        self.assertEqual([c.title.split(" <")[0] for c in self.cards("Alliance")], ["Ally Smith", "Neutral Smith"])
         self.assertEqual([c.title.split(" <")[0] for c in self.cards(None)],
-                         ["Neutral Smith", "Horde Smith", "Ally Smith"])
+                         ["Horde Smith", "Ally Smith", "Neutral Smith"])  # capitals by zone, then the rest
+
+    def test_capitals_then_zones(self):
+        self.use(900003, 900004, 900001)
+        self.assertEqual([c.title.split(" <")[0] for c in self.cards()],
+                         ["Horde Smith", "Dungeon Smith", "Neutral Smith"])  # Instance 70 < Map 1434
 
     def test_only_other_faction_trainers(self):
         self.use(900002)
-        cards = self.cards("Horde")
-        self.assertEqual([(c.type, c.title, c.detail) for c in cards], [("trainer", "Trainer", "50" + COPPER)])
-        self.assertIsNone(cards[0].waypoint)
+        cards = self.all_cards("Horde")
+        trainer = [c for c in cards if c.type == "trainer"]
+        self.assertEqual([(c.type, c.title, c.detail) for c in trainer], [("trainer", "Trainer", "50" + COPPER)])
+        self.assertIsNone(trainer[0].waypoint)
 
     def test_dungeon_trainer_entrance(self):
         self.use(900004)
@@ -401,16 +416,32 @@ class TrainerCardsTest(unittest.TestCase):
         self.assertEqual(len(self.cards()), 2)
 
     def test_trainers_function(self):
-        self.assertEqual(lua_list(self.M.Trainers(self.rec, "Horde")), [900003, 900001])
+        self.assertEqual(lua_list(self.M.Trainers(self.rec, "Horde")), [900001, 900003])
         self.use()
         self.assertEqual(lua_list(self.M.Trainers(self.rec, "Horde")), [])
 
-    def test_row_single_trainer(self):
+    # The evidence rule: one usable trainer is "the one" only when the data knows another trainer of the
+    # profession the character can use, and that trainer doesn't teach the recipe.
+
+    def test_row_single_trainer_with_evidence(self):
         self.use(900003)
+        self.known(900001)  # Horde Smith is a known Alchemy trainer and doesn't teach 2329
         self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
 
+    def test_row_single_trainer_without_evidence(self):
+        self.use(900003)  # the only Alchemy trainer known: maybe not the only one there is
+        self.assertEqual(self.ps(), ("trainer", "Trainer · 50" + COPPER, 0))
+
+    def test_other_faction_trainer_is_no_evidence(self):
+        self.use(900003)
+        self.known(900002)  # Ally Smith: evidence for an Alliance character only
+        self.assertEqual(self.ps("Horde"), ("trainer", "Trainer · 50" + COPPER, 0))
+        self.assertEqual(self.ps("Alliance"), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
+
     def test_row_single_usable_trainer(self):
-        self.use(900002, 900003)  # Ally Smith isn't usable by a Horde character
+        self.use(900002, 900003)  # Ally Smith isn't usable by a Horde character, and is no evidence
+        self.assertEqual(self.ps(), ("trainer", "Trainer · 50" + COPPER, 0))
+        self.known(900001)
         self.assertEqual(self.ps(), ("trainer", "Trainer · Neutral Smith (Map 1434)", 0))
 
     def test_row_several_trainers(self):
@@ -419,7 +450,25 @@ class TrainerCardsTest(unittest.TestCase):
 
     def test_row_dungeon_trainer(self):
         self.use(900004)
+        self.known(900001)
         self.assertEqual(self.ps(), ("trainer", "Trainer · Dungeon Smith (Instance 70)", 0))
+
+    def test_hint_card_without_evidence(self):
+        self.use(900003)
+        cards = [c for c in self.all_cards() if c.type == "trainer"]
+        self.assertEqual([c.title for c in cards], ["Neutral Smith <Master Blacksmith>", "Other trainers"])
+        hint = cards[1]
+        self.assertTrue(hint.hint)
+        self.assertEqual(hint.detail, "Other Alchemy trainers may teach it too")
+        self.assertIsNone(hint.waypoint)
+
+    def test_no_hint_card_with_evidence(self):
+        self.use(900003)
+        self.known(900001)
+        self.assertFalse(any(c.hint for c in self.all_cards()))
+
+    def test_no_hint_card_with_several_trainers(self):
+        self.assertFalse(any(c.hint for c in self.all_cards()))
 
 
 if __name__ == "__main__":

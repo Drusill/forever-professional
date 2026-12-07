@@ -212,6 +212,16 @@ class DetailTest(unittest.TestCase):
         self.assertEqual(lua_list(self.a.mock.waypoints)[0].uiMapID, 1418)
         self.assertTrue(any("Instance 70 entrance (Map 1418 44.6, 12.1)" in p for p in self.a.printed()))
 
+    def test_trainer_hint_card_is_dimmed(self):
+        named = self.trainer_card(900003)  # the only Alchemy trainer known: a hint card follows
+        hint = next(w for w in self.shown(self.d.cardWidgets) if w.card.hint)
+        self.assertEqual((hint.title.text, hint.detail.text),
+                         ("Other trainers", "Other Alchemy trainers may teach it too"))
+        self.assertFalse(hint.waypoint.shown)
+        self.assertFalse(hint.dungeon.shown)
+        self.assertLess(self.a.call(hint, "GetAlpha"), 1)
+        self.assertEqual(self.a.call(named, "GetAlpha"), 1)
+
     def test_dungeon_trainer_without_entrance_shows_the_badge(self):
         card = self.trainer_card(900005)
         self.assertFalse(card.waypoint.shown)

@@ -525,18 +525,24 @@ local function PickQuest(qids, faction)
     return M.QuestName(qids[1]) .. (side and (M.SEP .. side) or "")
 end
 
--- The trainers of a recipe that a character of `faction` can use, by zone name, then name; an NPC
--- whose zone isn't known comes last. Each NPC once.
+-- Capital cities' maps (as tools/fpdata/foreverdb.py's CAPITAL_MAPS): their trainers are listed first,
+-- since that's where players train.
+local CAPITAL_MAPS = { [1453] = true, [1454] = true, [1455] = true, [1456] = true, [1457] = true, [1458] = true }
+
+-- The trainers of a recipe that a character of `faction` can use: capital cities first, then by zone
+-- name, then name; an NPC whose zone isn't known comes last. Each NPC once.
 function M.Trainers(rec, faction)
     local out, keys = {}, {}
     for _, id in ipairs(rec.trainers or {}) do
         if not keys[id] and M.Usable(id, faction) then
-            keys[id] = { zone = M.ZoneName(ns.Data.NPCs and ns.Data.NPCs[id]), name = M.NPCName(id) }
+            local npc = ns.Data.NPCs and ns.Data.NPCs[id]
+            keys[id] = { capital = npc and CAPITAL_MAPS[npc.map] or false, zone = M.ZoneName(npc), name = M.NPCName(id) }
             out[#out + 1] = id
         end
     end
     table.sort(out, function(a, b)
         local ka, kb = keys[a], keys[b]
+        if ka.capital ~= kb.capital then return ka.capital end
         if (ka.zone == nil) ~= (kb.zone == nil) then return kb.zone == nil end
         if ka.zone ~= kb.zone then return ka.zone < kb.zone end
         if ka.name ~= kb.name then return ka.name < kb.name end
@@ -558,6 +564,32 @@ local function OnlyTrainer(rec, faction)
     return only
 end
 
+local lineOf  -- [rec] = skill line, built on first use (the baked recipes don't move after load)
+
+local function LineOf(rec)
+    if not lineOf then
+        lineOf = setmetatable({}, { __mode = "k" })
+        for line, recipes in pairs(ns.Data.Recipes or {}) do
+            for _, r in pairs(recipes) do lineOf[r] = line end
+        end
+    end
+    return lineOf[rec]
+end
+
+-- Is `only`, the one trainer of the recipe `faction` can use, really the one to visit? Only when the
+-- data knows another trainer of the profession that `faction` can use: trainer lists are complete
+-- (harvested or checked by hand), so that trainer doesn't teach it. Otherwise the data may just be
+-- missing the nearer trainers (the Linen recipes once named only Meilosh, in Felwood).
+local function OnlyIsEvident(rec, only, faction)
+    local line = LineOf(rec)
+    for _, r in pairs(line and ns.Data.Recipes[line] or {}) do
+        for _, id in ipairs(r.trainers or {}) do
+            if id ~= only and M.Usable(id, faction) then return true end
+        end
+    end
+    return false
+end
+
 local function ContainerName(itemID)
     local name = C_Item and C_Item.GetItemNameByID and C_Item.GetItemNameByID(itemID)
     return name or L.A_CONTAINER
@@ -571,7 +603,7 @@ local function PrimaryText(rec, t, faction)
     if t == "trainer" then
         -- One trainer to visit: name it, so single-trainer recipes stand out in the list.
         local only = OnlyTrainer(rec, faction)
-        if only then return L.ROW_TRAINER:format(NPCWhere(only)) end
+        if only and OnlyIsEvident(rec, only, faction) then return L.ROW_TRAINER:format(NPCWhere(only)) end
         return rec.trainer and L.ROW_TRAINER:format(M.Money(rec.trainer)) or L.SRC_TRAINER
     end
     if t == "vendor" then
@@ -615,10 +647,12 @@ end
 -- Source cards ---------------------------------------------------------------------------
 -- The detail pane's "Where to get it":
 --   { teach = {itemID...}, cards = {card...}, requirements = {string...}, notes = {string...} }
---   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean }
+--   card = { type, title, detail, waypoint = {map, x, y, name}, item = itemID, instance = boolean,
+--            hint = boolean (a dimmed note, not a source) }
 -- Cards follow PRIMARY_ORDER (easiest first); vendors and quests list what `faction` can use first,
--- drops keep data order (best chance first). Trainers: only those `faction` can use, by zone; with
--- none known, one plain "Trainer" card.
+-- drops keep data order (best chance first). Trainers: only those `faction` can use, capitals first,
+-- then by zone; with none known, one plain "Trainer" card; with one that may not be the only one, a
+-- hint card after it.
 
 -- Join the non-empty arguments with M.SEP.
 local function JoinSep(...)
@@ -688,7 +722,14 @@ function M.SourceCards(rec, faction)
         local cost = rec.trainer and M.Money(rec.trainer) or nil
         local trainers = M.Trainers(rec, faction)
         for _, id in ipairs(trainers) do Add(NPCCard("trainer", id, cost)) end
-        if #trainers == 0 then Add({ type = "trainer", title = L.SRC_TRAINER, detail = cost }) end
+        if #trainers == 0 then
+            Add({ type = "trainer", title = L.SRC_TRAINER, detail = cost })
+        elseif #trainers == 1 and not OnlyIsEvident(rec, trainers[1], faction) then
+            -- The only trainer known may not be the only one: say so, dimmed (UI/Detail.lua).
+            local prof = ns.Data.Professions and ns.Data.Professions[LineOf(rec)]
+            Add({ type = "trainer", title = L.OTHER_TRAINERS, hint = true,
+                  detail = prof and L.OTHER_TRAINERS_HINT:format(prof.name) or nil })
+        end
     end
     for _, id in ipairs(UsableFirst(rec.vendors or {}, function(id) return M.Usable(id, faction) end)) do
         Add(NPCCard("vendor", id))
